@@ -1,14 +1,14 @@
 'use client'
 
-import Sidebar from '@/app/components/Sidebar'
+import { useEffect, useMemo, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { useAppSession } from '@/app/lib/app-session'
 import {
   apiFetch,
   parseApiResponse,
-  isSalesScheduler,
   type SalesCallAvailability,
   type SalesCallBooking,
 } from '@/app/lib/api'
-import { useEffect, useMemo, useState } from 'react'
 
 function todayLocalDate() {
   const now = new Date()
@@ -17,6 +17,9 @@ function todayLocalDate() {
 }
 
 export default function SalesCallPage() {
+  const router = useRouter()
+  const { isSalesScheduler, pending } = useAppSession()
+
   const [date, setDate] = useState(todayLocalDate)
   const [availability, setAvailability] = useState<SalesCallAvailability | null>(null)
   const [bookings, setBookings] = useState<SalesCallBooking[]>([])
@@ -36,16 +39,13 @@ export default function SalesCallPage() {
     setSuccess('')
 
     try {
-      const availabilityResponse = await apiFetch(
-        `/sales-call/availability?date=${encodeURIComponent(date)}`,
-      )
-      const availabilityData = await parseApiResponse<SalesCallAvailability>(
-        availabilityResponse,
-      )
+      // Both requests run in parallel: one round trip of waiting, not two.
+      const [availabilityResponse, bookingsResponse] = await Promise.all([
+        apiFetch(`/sales-call/availability?date=${encodeURIComponent(date)}`),
+        apiFetch(`/sales-call/my-bookings?date=${encodeURIComponent(date)}`),
+      ])
 
-      const bookingsResponse = await apiFetch(
-        `/sales-call/my-bookings?date=${encodeURIComponent(date)}`,
-      )
+      const availabilityData = await parseApiResponse<SalesCallAvailability>(availabilityResponse)
       const bookingsData = await parseApiResponse<{
         date: string
         bookings: SalesCallBooking[]
@@ -63,29 +63,17 @@ export default function SalesCallPage() {
   }
 
   useEffect(() => {
-    let cancelled = false
+    // Wait for the shared session. Schedulers go to their own page; no extra request.
+    if (pending) return
 
-    async function guardSalesScheduler() {
-      try {
-        if (await isSalesScheduler()) {
-          window.location.replace('/sales-scheduling')
-          return
-        }
-      } catch {
-        // Backend remains the source of truth; customer page may continue.
-      }
-
-      if (!cancelled) {
-        void load()
-      }
+    if (isSalesScheduler) {
+      router.replace('/sales-scheduling')
+      return
     }
 
-    void guardSalesScheduler()
-
-    return () => {
-      cancelled = true
-    }
-  }, [date])
+    void load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [date, pending, isSalesScheduler])
 
   async function book(startAt: string) {
     setBookingId(startAt)
@@ -95,9 +83,7 @@ export default function SalesCallPage() {
     try {
       const response = await apiFetch('/sales-call/book', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ start_at: startAt }),
       })
 
@@ -105,11 +91,7 @@ export default function SalesCallPage() {
       setSuccess('Sales call booked successfully.')
       await load()
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'This slot is no longer available.',
-      )
+      setError(err instanceof Error ? err.message : 'This slot is no longer available.')
     } finally {
       setBookingId(null)
     }
@@ -117,17 +99,13 @@ export default function SalesCallPage() {
 
   return (
     <div className="crm-page flex min-h-screen">
-      <Sidebar />
-
       <main className="min-w-0 flex-1 overflow-auto px-5 py-6 sm:px-8 sm:py-8">
         <div className="mx-auto w-full max-w-5xl">
           <div className="mb-6">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-400">
               Sales Scheduling
             </p>
-            <h1 className="mt-2 text-3xl font-semibold text-white">
-              Book a Sales Call
-            </h1>
+            <h1 className="mt-2 text-3xl font-semibold text-white">Book a Sales Call</h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">
               Choose an available time. Other customer bookings and internal scheduling details are never exposed here.
             </p>
@@ -199,9 +177,7 @@ export default function SalesCallPage() {
                         onClick={() => void book(slot.start_at)}
                         className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-4 text-left transition hover:border-blue-400/40 hover:bg-blue-500/10 disabled:cursor-not-allowed disabled:opacity-60"
                       >
-                        <div className="text-base font-semibold text-white">
-                          {slot.display_time}
-                        </div>
+                        <div className="text-base font-semibold text-white">{slot.display_time}</div>
                         <div className="mt-1 text-xs text-slate-400">
                           {busy ? 'Booking…' : alreadyBooked ? 'Booked' : 'Available'}
                         </div>

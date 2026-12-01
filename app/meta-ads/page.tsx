@@ -2,14 +2,12 @@
 
 import Link from "next/link"
 import { useEffect, useMemo, useState } from "react"
-import Sidebar from "@/app/components/Sidebar"
-import { apiFetch } from "@/app/lib/api"
+import {apiFetch} from "@/app/lib/api"
 
 type Connection = { id: string; status: string }
 type Account = { id: string; meta_ad_account_id: string; name: string; currency: string | null; timezone_name: string | null; status: string }
 type Campaign = { id: string; ad_account_row_id: string; ad_account_name: string; meta_campaign_id: string; name: string; status: string; objective: string | null; daily_budget: string | number | null; lifetime_budget: string | number | null; last_seen_at: string | null }
 type Insight = { date_start: string; date_stop: string; level: string; spend: number | string | null; impressions: number | string | null; reach: number | string | null; frequency: number | string | null; clicks: number | string | null; ctr: number | string | null; cpc: number | string | null; cpm: number | string | null; lead_count: number | string | null; campaign_id: string | null; campaign_name: string | null }
-type MetaLead = { id: string; full_name: string | null; phone_number: string | null; email: string | null; project_location: string | null; status: string; owner_id: string; leadgen_id: string; meta_page_id: string | null; meta_form_id: string | null; meta_campaign_id: string | null; meta_adset_id: string | null; meta_ad_id: string | null; campaign_name_snapshot: string | null; form_name_snapshot: string | null; meta_created_at: string | null; imported_at: string }
 
 function num(value: unknown) {
   const parsed = Number(value)
@@ -52,7 +50,6 @@ export default function MetaAdsPage() {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
   const [insights, setInsights] = useState<Insight[]>([])
-  const [metaLeads, setMetaLeads] = useState<MetaLead[]>([])
   const [accountId, setAccountId] = useState("all")
   const [since, setSince] = useState(dateString(29))
   const [until, setUntil] = useState(dateString(0))
@@ -105,22 +102,16 @@ export default function MetaAdsPage() {
   }
 
   async function loadMetrics(connectionArg = connection) {
-    const params = new URLSearchParams({ since, until })
-    if (accountId !== "all") params.set("ad_account_row_id", accountId)
-    if (level) params.set("level", level)
+  const params = new URLSearchParams({ since, until })
+  if (accountId !== "all") params.set("ad_account_row_id", accountId)
+  if (level) params.set("level", level)
 
-    const [insightsResponse, leadsResponse] = await Promise.all([
-      apiFetch(`/meta/insights?${params.toString()}`),
-      apiFetch("/meta/leads"),
-    ])
-    const insightData = await insightsResponse.json().catch(() => [])
-    const leadData = await leadsResponse.json().catch(() => [])
-    if (!insightsResponse.ok) throw new Error(insightData?.detail || "Unable to load Meta insights")
-    if (!leadsResponse.ok) throw new Error(leadData?.detail || "Unable to load Meta leads")
-    setInsights(Array.isArray(insightData) ? insightData : [])
-    setMetaLeads(Array.isArray(leadData) ? leadData : [])
-    void connectionArg
-  }
+  const response = await apiFetch(`/meta/insights?${params.toString()}`)
+  const insightData = await response.json().catch(() => [])
+  if (!response.ok) throw new Error(insightData?.detail || "Unable to load Meta insights")
+  setInsights(Array.isArray(insightData) ? insightData : [])
+  void connectionArg
+}
 
   async function loadAll() {
     try {
@@ -130,7 +121,6 @@ export default function MetaAdsPage() {
       if (active) await loadMetrics(active)
       else {
         setInsights([])
-        setMetaLeads([])
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load Meta Ads data")
@@ -208,7 +198,6 @@ export default function MetaAdsPage() {
 
   return (
     <div className="flex min-h-screen" style={{ background: "var(--bg-main)" }}>
-      <Sidebar />
       <main className="min-w-0 flex-1 overflow-x-hidden">
         <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           <div className="mb-7 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
@@ -264,7 +253,7 @@ export default function MetaAdsPage() {
                   </div>
                 </div>
                 <div className="mt-4 flex flex-col gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-between" style={{ borderColor: "var(--border-soft)" }}>
-                  <p className="text-xs leading-5" style={{ color: "var(--text-muted)" }}>Reporting reads the synchronized PostgreSQL mirror; sync first when you need fresh Meta data.</p>
+                  {/* <p className="text-xs leading-5" style={{ color: "var(--text-muted)" }}>Reporting reads the synchronized PostgreSQL mirror; sync first when you need fresh Meta data.</p> */}
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => void syncInsights()} disabled={syncing || !connection} className="rounded-xl border px-3 py-2 text-xs font-semibold" style={{ borderColor: "var(--border-soft)", background: "var(--bg-card)" }}>{syncing ? "Syncing insights…" : "Sync insights"}</button>
                     <button type="button" onClick={() => void syncCampaigns()} disabled={campaignSyncing || !connection} className="rounded-xl border px-3 py-2 text-xs font-semibold" style={{ borderColor: "var(--border-soft)", background: "var(--bg-card)" }}>{campaignSyncing ? "Syncing campaigns…" : "Sync campaigns"}</button>
@@ -338,28 +327,23 @@ export default function MetaAdsPage() {
                 )}
               </section>
 
-              <section className="crm-card overflow-hidden">
-                <div className="flex flex-col gap-2 border-b p-5 sm:flex-row sm:items-center sm:justify-between" style={{ borderColor: "var(--border-soft)" }}>
-                  <div><p className="text-xs font-semibold uppercase tracking-[0.14em]" style={{ color: "var(--accent)" }}>CRM lead ingestion</p><h2 className="mt-2 text-lg font-semibold">Meta leads imported into Tynato</h2></div>
-                  <Link href="/leads" className="text-sm font-semibold" style={{ color: "var(--accent)" }}>Open CRM leads →</Link>
-                </div>
-                {metaLeads.length === 0 ? <div className="p-8 text-sm" style={{ color: "var(--text-muted)" }}>No Meta-attributed CRM leads have been imported yet.</div> : (
-                  <div className="overflow-x-auto">
-                    <table className="min-w-[980px] text-left">
-                      <thead><tr style={{ background: "var(--bg-surface)" }}>{['Lead','Campaign','Form','Ad Set','Ad','Status','Imported'].map((label) => <th key={label} className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-soft)" }}>{label}</th>)}</tr></thead>
-                      <tbody>{metaLeads.slice(0, 100).map((lead) => <tr key={lead.id} className="border-t" style={{ borderColor: "var(--border-soft)" }}>
-                        <td className="px-4 py-3"><p className="text-sm font-semibold">{lead.full_name || "Unnamed lead"}</p><p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>{lead.phone_number || lead.email || "—"}</p></td>
-                        <td className="px-4 py-3 text-xs">{lead.campaign_name_snapshot || lead.meta_campaign_id || "—"}</td>
-                        <td className="px-4 py-3 text-xs">{lead.form_name_snapshot || lead.meta_form_id || "—"}</td>
-                        <td className="px-4 py-3 text-xs">{lead.meta_adset_id || "—"}</td>
-                        <td className="px-4 py-3 text-xs">{lead.meta_ad_id || "—"}</td>
-                        <td className="px-4 py-3 text-xs capitalize">{lead.status.replaceAll('_', ' ')}</td>
-                        <td className="px-4 py-3 text-xs">{formatDate(lead.imported_at)}</td>
-                      </tr>)}</tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
+              <section className="crm-card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+  <div>
+    <p className="text-xs font-semibold uppercase tracking-[0.14em]" style={{ color: "var(--accent)" }}>
+      CRM lead ingestion
+    </p>
+    <h2 className="mt-2 text-lg font-semibold">Meta leads imported into Tynato</h2>
+    <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
+      View and manage Meta leads in the Leads section.
+    </p>
+  </div>
+  <Link
+    href="/leads"
+    className="inline-flex w-fit shrink-0 items-center rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-500"
+  >
+    Open Meta leads →
+  </Link>
+</section>
             </div>
           )}
         </div>

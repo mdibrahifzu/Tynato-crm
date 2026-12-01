@@ -52,3 +52,7 @@ backend/.venv/
 
 .vercel
 .env*
+
+certificates
+
+.pem

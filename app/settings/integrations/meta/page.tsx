@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react'
 import { apiFetch } from '@/app/lib/api'
-import Sidebar from '@/app/components/Sidebar'
 
 interface Connection {
   id: string
@@ -204,7 +203,6 @@ export default function MetaIntegrationPage() {
 
   return (
     <div className="flex min-h-screen" style={{ background: 'var(--bg-main)' }}>
-      <Sidebar />
 
       <main className="min-w-0 flex-1">
         <div className="mx-auto w-full max-w-7xl px-5 py-7 sm:px-8 lg:px-10">

@@ -1,7 +1,12 @@
 'use client'
 
-import LeadsBoard from '../components/LeadsBoard'
+import { Suspense } from 'react'
+import MetaLeadsPage from '@/app/components/leads/MetaLeadsPage'
 
 export default function LeadsPage() {
-  return <LeadsBoard source="meta" />
+  return (
+    <Suspense fallback={null}>
+      <MetaLeadsPage />
+    </Suspense>
+  )
 }

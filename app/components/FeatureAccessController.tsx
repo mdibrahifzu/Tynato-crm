@@ -22,7 +22,6 @@ import {
   type ModuleRoute,
 } from '@/app/lib/module-routes'
 
-import Sidebar from './Sidebar'
 
 const CACHE_TTL = 60_000
 
@@ -291,7 +290,6 @@ function LockedFeaturePage({
 }) {
   return (
     <div className="flex min-h-screen w-full">
-      <Sidebar />
 
       <LockedFeatureContent
         feature={feature}

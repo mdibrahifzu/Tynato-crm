@@ -1,27 +1,37 @@
 'use client'
 
-import {
-  ChangeEvent,
-  DragEvent,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react' 
-import {
-  useRouter,
-  useSearchParams,
-} from 'next/navigation'
-import Sidebar from '@/app/components/Sidebar'
+import { ChangeEvent, DragEvent, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { LeadPicker, leadLabel, type LeadOption } from '@/app/components/leads/LeadPicker'
 import { apiFetch } from '@/app/lib/api'
+import { usePagedList } from '@/app/lib/use-paged-list'
+import { supabase } from '@/app/lib/supabase'
+import styles from './page.module.css'
 
-type AudioStatus =
-  | 'uploaded'
-  | 'processing'
-  | 'completed'
-  | 'failed'
+type AudioStatus = 'uploaded' | 'processing' | 'completed' | 'failed'
+
+type AudioJobStatus = {
+  audio_id: string
+  transcription: {
+    status: AudioStatus
+    processing_attempts: number
+    error_message: string | null
+    updated_at: string
+  }
+  evaluation: {
+    status: 'pending' | 'processing' | 'completed' | 'failed'
+    processing_attempts: number
+    error_message: string | null
+    updated_at: string
+  } | null
+}
+
+type AudioJobStatusEvent = {
+  audio_id: string
+  stage: 'transcription' | 'evaluation'
+  status: AudioStatus | 'pending'
+  updated_at: string
+}
 
 type AudioItem = {
   id: string
@@ -47,19 +57,6 @@ type AudioItem = {
   follow_up?: string[] | null
 }
 
-type CustomLead = {
-  id: string
-  ad_name: string | null
-  form_name: string | null
-  full_name: string | null
-  phone_number: string | null
-  email: string | null
-  project_location: string | null
-  created_time: string | null
-  status: string
-  notes: string | null
-}
-
 const MAX_FILE_SIZE = 25 * 1024 * 1024
 
 const ACCEPTED_TYPES = new Set([
@@ -74,26 +71,17 @@ const ACCEPTED_TYPES = new Set([
   'audio/webm',
 ])
 
-const ACCEPTED_EXTENSIONS =
-  /\.(mp3|wav|m4a|aac|ogg|flac|webm)$/i
+const ACCEPTED_EXTENSIONS = /\.(mp3|wav|m4a|aac|ogg|flac|webm)$/i
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`
-  }
-
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 function formatDate(value: string) {
   const date = new Date(value)
-
-  if (Number.isNaN(date.getTime())) {
-    return 'Unknown date'
-  }
-
-  return date.toLocaleString()
+  return Number.isNaN(date.getTime()) ? 'Unknown date' : date.toLocaleString()
 }
 
 function statusLabel(status: AudioStatus) {
@@ -114,258 +102,278 @@ function statusLabel(status: AudioStatus) {
 function statusClass(status: AudioStatus) {
   switch (status) {
     case 'completed':
-      return 'border-emerald-400/20 bg-emerald-400/10 text-emerald-300'
-
+      return `${styles.status} ${styles.statusSuccess}`
     case 'processing':
-      return 'border-blue-400/20 bg-blue-400/10 text-blue-300'
-
+      return `${styles.status} ${styles.statusProcessing}`
     case 'failed':
-      return 'border-rose-400/20 bg-rose-400/10 text-rose-300'
-
+      return `${styles.status} ${styles.statusError}`
     default:
-      return 'border-amber-400/20 bg-amber-400/10 text-amber-300'
+      return `${styles.status} ${styles.statusPending}`
   }
+}
+
+function validateFile(nextFile: File): string {
+  if (!nextFile.size) return 'The selected file is empty.'
+  if (nextFile.size > MAX_FILE_SIZE) return 'Audio file must be 25 MB or smaller.'
+
+  const validMime = !nextFile.type || ACCEPTED_TYPES.has(nextFile.type)
+  const validExtension = ACCEPTED_EXTENSIONS.test(nextFile.name)
+
+  if (!validMime || !validExtension) {
+    return 'Unsupported format. Use MP3, WAV, M4A, AAC, OGG, FLAC, or WEBM.'
+  }
+  return ''
+}
+
+function ResultList({ id, title, values }: { id: string; title: string; values?: string[] | null }) {
+  if (!values || values.length === 0) return null
+
+  return (
+    <section className="min-w-0 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-card)] p-3 sm:p-4">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <h3 className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>{title}</h3>
+        <span className="rounded-full bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{values.length}</span>
+      </div>
+      <ul className="space-y-2 text-sm leading-5" style={{ color: 'var(--text-muted)' }}>
+        {values.map((value, index) => (
+          <li key={`${id}-${index}`} className="flex min-w-0 gap-2">
+            <span className="mt-0.5 shrink-0 text-[var(--accent)]" aria-hidden="true">•</span>
+            <span className="min-w-0 break-words">{value}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
 }
 
 function AudioPageContent() {
   const router = useRouter()
-  const searchParams = useSearchParams()
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const resultPanelRef = useRef<HTMLElement | null>(null)
+  const evaluationInFlightRef = useRef(new Set<string>())
+  const evaluationChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null)
+  const evaluationChannelAudioIdRef = useRef<string | null>(null)
 
-  const [items, setItems] = useState<AudioItem[]>([])
-  const [customLeads, setCustomLeads] = useState<CustomLead[]>([])
-  const [selectedLeadId, setSelectedLeadId] =
-    useState<string>('')
+  // The list is cursor-paged and filtered on the server through the URL.
+  const {
+    items,
+    setItems,
+    loading,
+    error: listError,
+    nextCursor,
+    filters,
+    setFilter,
+    reload,
+    sentinelRef,
+    isEmpty,
+  } = usePagedList<AudioItem>('/audio', { defaults: { custom_lead_id: '' } })
 
-  const [selected, setSelected] =
-    useState<AudioItem | null>(null)
+  const leadFilter = filters.custom_lead_id
+
+  const [associatedLead, setAssociatedLead] = useState<LeadOption | null>(null)
+  const [selected, setSelected] = useState<AudioItem | null>(null)
+  const [scrollToResult, setScrollToResult] = useState(false)
 
   const [file, setFile] = useState<File | null>(null)
   const [dragging, setDragging] = useState(false)
-
-  const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
-  const [evaluatingId, setEvaluatingId] =
-    useState<string | null>(null)
-  const [processingAudioId, setProcessingAudioId] =
-    useState<string | null>(null)
+  const [evaluatingId, setEvaluatingId] = useState<string | null>(null)
+  const [processingAudioId, setProcessingAudioId] = useState<string | null>(null)
 
   const [message, setMessage] = useState('')
-  const [error, setError] = useState('')
+  const [actionError, setActionError] = useState('')
+  const error = actionError || listError
 
-  
+  // The upload association and the list filter always move together.
+  const chooseLead = (lead: LeadOption | null) => {
+    setAssociatedLead(lead)
+    setSelected(null)
+    setFilter('custom_lead_id', lead?.id ?? '')
+  }
 
-  const loadCustomLeads = useCallback(async () => {
-    try {
-      const response = await apiFetch('/custom-leads')
+  const fetchAudioById = useCallback(async (audioId: string) => {
+    const response = await apiFetch(`/audio/${audioId}`)
+    const body = await response.json().catch(() => null)
 
-      const body = await response
-        .json()
-        .catch(() => null)
-
-      if (!response.ok) {
-        throw new Error(
-          body?.detail ||
-            `Failed to load leads: ${response.status}`
-        )
-      }
-
-      setCustomLeads(
-        Array.isArray(body)
-          ? body
-          : Array.isArray(body?.data)
-            ? body.data
-            : []
-      )
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to load custom leads.'
-      )
+    if (!response.ok) {
+      throw new Error(body?.detail || `Failed to load audio: ${response.status}`)
     }
+    return body as AudioItem
   }, [])
 
-  const leadIdFromUrl =
-    searchParams.get('custom_lead_id') ?? ''
+  const fetchAudioStatus = useCallback(async (audioId: string) => {
+    const response = await apiFetch(`/audio/${audioId}/status`)
+    const body = await response.json().catch(() => null)
 
-  useEffect(() => {
-    setSelectedLeadId(leadIdFromUrl)
-  }, [leadIdFromUrl])
-
-  useEffect(() => {
-    loadCustomLeads()
-  }, [loadCustomLeads])
-
-  const loadAudio = useCallback(async () => {
-    try {
-      setError('')
-      setLoading(true)
-
-      const params = new URLSearchParams({
-        limit: '20',
-        offset: '0',
-      })
-
-      if (selectedLeadId) {
-        params.set('custom_lead_id', selectedLeadId)
-      }
-
-      const response = await apiFetch(
-        `/audio?${params.toString()}`
-      )
-
-      const body = await response
-        .json()
-        .catch(() => null)
-
-      if (!response.ok) {
-        throw new Error(
-          body?.detail ||
-            `Failed to load audio: ${response.status}`
-        )
-      }
-
-      setItems(Array.isArray(body) ? body : [])
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to load audio.'
-      )
-      setItems([])
-    } finally {
-      setLoading(false)
+    if (!response.ok) {
+      throw new Error(body?.detail || `Failed to load audio status: ${response.status}`)
     }
-  }, [selectedLeadId])
+    return body as AudioJobStatus
+  }, [])
 
-  const fetchAudioById = useCallback(
-    async (audioId: string) => {
-      const response = await apiFetch(
-        `/audio/${audioId}`
-      )
-
-      const body = await response
-        .json()
-        .catch(() => null)
-
-      if (!response.ok) {
-        throw new Error(
-          body?.detail ||
-            `Failed to load audio: ${response.status}`
-        )
-      }
-
-      return body as AudioItem
-    },
-    []
-  )
-
+  // Scroll to the result panel once a recording is opened.
   useEffect(() => {
-    setSelected(null)
-    loadAudio()
-  }, [loadAudio])
+    if (!selected || !scrollToResult) return
 
+    const frame = window.requestAnimationFrame(() => {
+      resultPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      setScrollToResult(false)
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [selected, scrollToResult])
+
+  // Transcription status is event-driven. The one-time status snapshot closes
+  // the race between the upload/retry response and subscription registration.
   useEffect(() => {
     if (!processingAudioId) return
 
     let cancelled = false
-    let timer: number | undefined
+    let terminalHandled = false
+    const audioId = processingAudioId
 
-    const poll = async () => {
-      if (cancelled) return
-
-      try {
-        const audio = await fetchAudioById(
-          processingAudioId
-        )
-
-        if (cancelled) return
-
-        setItems((previous) =>
-          previous.map((item) =>
-            item.id === audio.id
-              ? { ...item, ...audio }
-              : item
-          )
-        )
-
-        setSelected((current) =>
-          current?.id === audio.id
-            ? { ...current, ...audio }
-            : current
-        )
-
-        if (audio.status === 'completed') {
-          setProcessingAudioId(null)
-          setMessage(
-            'Audio processing completed. You can now evaluate the call.'
-          )
-          return
-        }
-
-        if (audio.status === 'failed') {
-          setProcessingAudioId(null)
-          setError(
-            audio.error_message ||
-              'Audio processing failed.'
-          )
-          return
-        }
-
-        timer = window.setTimeout(poll, 3000)
-      } catch (err) {
-        console.error(
-          'Audio status polling failed:',
-          err
-        )
-
-        if (!cancelled) {
-          timer = window.setTimeout(poll, 5000)
-        }
-      }
-    }
-
-    poll()
-
-    return () => {
-      cancelled = true
-      if (timer !== undefined) {
-        window.clearTimeout(timer)
-      }
-    }
-  }, [processingAudioId, fetchAudioById])
-
-  
-
-  const validateFile = (nextFile: File) => {
-    if (!nextFile.size) {
-      return 'The selected file is empty.'
-    }
-
-    if (nextFile.size > MAX_FILE_SIZE) {
-      return 'Audio file must be 25 MB or smaller.'
-    }
-
-    const validMime =
-      !nextFile.type ||
-      ACCEPTED_TYPES.has(nextFile.type)
-
-    const validExtension =
-      ACCEPTED_EXTENSIONS.test(nextFile.name)
-
-    if (!validMime || !validExtension) {
-      return (
-        'Unsupported format. Use MP3, WAV, M4A, AAC, ' +
-        'OGG, FLAC, or WEBM.'
+    const applyListStatus = (status: AudioStatus, updatedAt?: string) => {
+      setItems((previous) =>
+        previous.map((item) =>
+          item.id === audioId
+            ? { ...item, status, updated_at: updatedAt || item.updated_at }
+            : item,
+        ),
+      )
+      setSelected((current) =>
+        current?.id === audioId
+          ? { ...current, status, updated_at: updatedAt || current.updated_at }
+          : current,
       )
     }
 
-    return ''
-  }
+    const loadTerminalDetails = async (eventStatus: AudioStatus) => {
+      if (cancelled || terminalHandled) return
+      terminalHandled = true
+
+      try {
+        // Only terminal transitions fetch the full transcript/summary payload.
+        const audio = await fetchAudioById(audioId)
+        if (cancelled) return
+
+        setItems((previous) =>
+          previous.map((item) => (item.id === audio.id ? { ...item, ...audio } : item)),
+        )
+        setSelected((current) => (current?.id === audio.id ? { ...current, ...audio } : current))
+        setProcessingAudioId((current) => (current === audioId ? null : current))
+
+        if (audio.status === 'completed') {
+          setMessage('Audio processing completed. You can now evaluate the call.')
+          setActionError('')
+        } else if (audio.status === 'failed') {
+          setActionError(audio.error_message || 'Audio processing failed.')
+          setMessage('')
+        } else {
+          // A terminal event must correspond to a committed terminal row. If
+          // the detail endpoint disagrees, surface it and let the user refresh.
+          setActionError(
+            `Audio status changed to ${eventStatus}, but the saved recording is still ${audio.status}. Refresh to verify.`,
+          )
+          setMessage('')
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setActionError(err instanceof Error ? err.message : 'Unable to load the completed audio result.')
+          setMessage('')
+          setProcessingAudioId((current) => (current === audioId ? null : current))
+        }
+      }
+    }
+
+    const handleStatus = (status: AudioStatus, updatedAt?: string) => {
+      if (status === 'completed' || status === 'failed') {
+        void loadTerminalDetails(status)
+        return
+      }
+      applyListStatus(status, updatedAt)
+    }
+
+    const channel = supabase
+      .channel(`audio-transcription-${audioId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'audio_job_status',
+          filter: `audio_id=eq.${audioId}`,
+        },
+        (payload) => {
+          if (cancelled) return
+          const event = payload.new as unknown as AudioJobStatusEvent
+          if (event?.stage !== 'transcription') return
+          handleStatus(event.status as AudioStatus, event.updated_at)
+        },
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'audio_job_status',
+          filter: `audio_id=eq.${audioId}`,
+        },
+        (payload) => {
+          if (cancelled) return
+          const event = payload.new as unknown as AudioJobStatusEvent
+          if (event?.stage !== 'transcription') return
+          handleStatus(event.status as AudioStatus, event.updated_at)
+        },
+      )
+      .subscribe((status) => {
+        if (cancelled) return
+
+        if (status === 'SUBSCRIBED') {
+          // One lightweight snapshot after each successful subscription closes
+          // the race between the upload/retry response and listener activation.
+          // Reconnects also reconcile once, without running a polling timer.
+          void (async () => {
+            try {
+              const snapshot = await fetchAudioStatus(audioId)
+              if (cancelled) return
+              handleStatus(
+                snapshot.transcription.status,
+                snapshot.transcription.updated_at,
+              )
+            } catch (err) {
+              if (!cancelled) {
+                setActionError(
+                  err instanceof Error ? err.message : 'Live audio status could not be verified.',
+                )
+                setMessage('Use Refresh to check this recording manually.')
+                setProcessingAudioId((current) => (current === audioId ? null : current))
+              }
+            }
+          })()
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setActionError('Live audio status connection was interrupted. Use Refresh to verify the recording.')
+          setMessage('')
+          setProcessingAudioId((current) => (current === audioId ? null : current))
+        }
+      })
+
+    return () => {
+      cancelled = true
+      void supabase.removeChannel(channel)
+    }
+  }, [processingAudioId, fetchAudioById, fetchAudioStatus, setItems])
+
+  useEffect(() => {
+    return () => {
+      if (evaluationChannelRef.current) {
+        void supabase.removeChannel(evaluationChannelRef.current)
+        evaluationChannelRef.current = null
+        evaluationChannelAudioIdRef.current = null
+      }
+    }
+  }, [])
 
   const applyFile = (nextFile: File | null) => {
-    setError('')
+    setActionError('')
     setMessage('')
 
     if (!nextFile) {
@@ -373,107 +381,64 @@ function AudioPageContent() {
       return
     }
 
-    const validationError =
-      validateFile(nextFile)
-
-    if (validationError) {
+    const problem = validateFile(nextFile)
+    if (problem) {
       setFile(null)
-      setError(validationError)
+      setActionError(problem)
       return
     }
-
     setFile(nextFile)
   }
 
-  const chooseFile = (
-    event: ChangeEvent<HTMLInputElement>
-  ) => {
-    applyFile(
-      event.target.files?.[0] ?? null
-    )
+  const chooseFile = (event: ChangeEvent<HTMLInputElement>) => {
+    applyFile(event.target.files?.[0] ?? null)
   }
-  
-  const handleDrop = (
-    event: DragEvent<HTMLButtonElement>
-  ) => {
+
+  const handleDrop = (event: DragEvent<HTMLButtonElement>) => {
     event.preventDefault()
     setDragging(false)
-
-    applyFile(
-      event.dataTransfer.files?.[0] ?? null
-    )
+    applyFile(event.dataTransfer.files?.[0] ?? null)
   }
 
   const uploadAudio = async () => {
     if (!file || uploading) return
 
+    // The lead the recording is attached to. Falls back to the list filter,
+    // so an upload always lands in the list it was made from.
+    const leadId = associatedLead?.id ?? leadFilter
+
     setUploading(true)
-    setError('')
+    setActionError('')
     setMessage('Uploading audio…')
 
     try {
       const formData = new FormData()
       formData.append('file', file)
+      if (leadId) formData.append('custom_lead_id', leadId)
 
-      if (selectedLeadId) {
-        formData.append(
-          'custom_lead_id',
-          selectedLeadId
-        )
-      }
-
-      const response = await apiFetch(
-        '/audio/upload',
-        {
-          method: 'POST',
-          body: formData,
-        }
-      )
-
-      const body = await response
-        .json()
-        .catch(() => null)
+      const response = await apiFetch('/audio/upload', {
+        method: 'POST',
+        body: formData,
+      })
+      const body = await response.json().catch(() => null)
 
       if (!response.ok) {
-        throw new Error(
-          body?.detail ||
-            `Upload failed: ${response.status}`
-        )
+        throw new Error(body?.detail || `Upload failed: ${response.status}`)
+      }
+
+      const audioId = body?.audio_id as string | undefined
+      if (!audioId) {
+        throw new Error('Upload succeeded but no audio ID was returned.')
       }
 
       setFile(null)
-
-      if (inputRef.current) {
-        inputRef.current.value = ''
-      }
-
-      const audioId = body?.audio_id as
-        | string
-        | undefined
-
-      if (!audioId) {
-        throw new Error(
-          'Upload succeeded but no audio ID was returned.'
-        )
-      }
-
-      const newAudio = await fetchAudioById(audioId)
-
-      setItems((previous) => [
-        newAudio,
-        ...previous.filter((item) => item.id !== audioId),
-      ])
+      if (inputRef.current) inputRef.current.value = ''
       setSelected(null)
       setProcessingAudioId(audioId)
-      setMessage(
-        'Upload complete. Processing has started.'
-      )
+      setMessage('Upload complete. Processing has started.')
+      reload()
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Upload failed.'
-      )
+      setActionError(err instanceof Error ? err.message : 'Upload failed.')
       setMessage('')
     } finally {
       setUploading(false)
@@ -481,385 +446,324 @@ function AudioPageContent() {
   }
 
   const openAudio = async (audioId: string) => {
-    setError('')
+    setActionError('')
     setMessage('Loading recording…')
 
     try {
-      const response = await apiFetch(
-        `/audio/${audioId}`
-      )
-
-      const body = await response
-        .json()
-        .catch(() => null)
-
-      if (!response.ok) {
-        throw new Error(
-          body?.detail ||
-            `Failed to load audio: ${response.status}`
-        )
+      const audio = await fetchAudioById(audioId)
+      setSelected(audio)
+      if (audio.status === 'uploaded' || audio.status === 'processing') {
+        setProcessingAudioId(audio.id)
       }
-
-      setSelected(body)
+      setScrollToResult(true)
       setMessage('')
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to load audio.'
-      )
+      setActionError(err instanceof Error ? err.message : 'Failed to load audio.')
       setMessage('')
     }
   }
 
   const retryAudio = async (audioId: string) => {
-    setError('')
+    setActionError('')
     setMessage('Retrying processing…')
 
     try {
-      const response = await apiFetch(
-        `/audio/${audioId}/retry`,
-        {
-          method: 'POST',
-        }
-      )
-
-      const body = await response
-        .json()
-        .catch(() => null)
+      const response = await apiFetch(`/audio/${audioId}/retry`, { method: 'POST' })
+      const body = await response.json().catch(() => null)
 
       if (!response.ok) {
-        throw new Error(
-          body?.detail ||
-            `Retry failed: ${response.status}`
-        )
+        throw new Error(body?.detail || `Retry failed: ${response.status}`)
       }
-
-      const updatedAudio = await fetchAudioById(audioId)
 
       setItems((previous) =>
         previous.map((item) =>
           item.id === audioId
-            ? { ...item, ...updatedAudio }
-            : item
-        )
+            ? { ...item, status: 'uploaded', error_message: null }
+            : item,
+        ),
       )
       setSelected((current) =>
         current?.id === audioId
-          ? { ...current, ...updatedAudio }
-          : current
+          ? { ...current, status: 'uploaded', error_message: null }
+          : current,
       )
       setProcessingAudioId(audioId)
-      setMessage(
-        'Audio queued for processing.'
-      )
+      setMessage('Audio queued for processing.')
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Retry failed.'
-      )
+      setActionError(err instanceof Error ? err.message : 'Retry failed.')
       setMessage('')
     }
   }
 
   const evaluateAudio = async (audioId: string) => {
-  if (evaluatingId) return
+    // Keep one active evaluation subscription in this page instance. The
+    // backend still enforces idempotency across tabs/users and duplicate POSTs.
+    if (evaluationInFlightRef.current.size > 0) return
+    evaluationInFlightRef.current.add(audioId)
 
-  setEvaluatingId(audioId)
-  setError('')
-  setMessage('Starting AI evaluation…')
+    setEvaluatingId(audioId)
+    setActionError('')
+    setMessage('Connecting to evaluation status…')
 
-  try {
-    const response = await apiFetch(`/audio/${audioId}/evaluate`, {
-      method: 'POST',
-    })
+    let submitted = false
+    let terminalHandled = false
+    let channel: ReturnType<typeof supabase.channel> | null = null
 
-    const body = await response.json().catch(() => null)
-
-    if (!response.ok) {
-      throw new Error(
-        body?.detail || `Evaluation failed: ${response.status}`
-      )
-    }
-
-    if (body?.status === 'completed') {
-      setEvaluatingId(null)
-      setMessage('')
-      router.push(`/audio/evaluation/${audioId}`)
-      return
-    }
-
-    setMessage('AI evaluation in progress…')
-    pollEvaluation(audioId)
-  } catch (err) {
-    setError(
-      err instanceof Error
-        ? err.message
-        : 'Unable to start AI evaluation.'
-    )
-    setMessage('')
-    setEvaluatingId(null)
-  }
-}
-
-const pollEvaluation = (audioId: string) => {
-  let timer: number
-
-  const poll = async () => {
-    try {
-      const response = await apiFetch(`/audio/${audioId}/evaluation`)
-      const evaluation = await response.json().catch(() => null)
-
-      if (!response.ok) {
-        throw new Error(
-          evaluation?.detail || 'Unable to check evaluation status.'
-        )
+    const removeEvaluationChannel = () => {
+      if (channel) {
+        void supabase.removeChannel(channel)
       }
+      if (evaluationChannelRef.current === channel) {
+        evaluationChannelRef.current = null
+        evaluationChannelAudioIdRef.current = null
+      }
+    }
 
-      if (evaluation.status === 'completed') {
-        setEvaluatingId(null)
-        setMessage('')
+    const handleTerminal = async (status: 'completed' | 'failed') => {
+      if (terminalHandled) return
+      terminalHandled = true
+      evaluationInFlightRef.current.delete(audioId)
+      setEvaluatingId((current) => (current === audioId ? null : current))
+      setMessage('')
+      removeEvaluationChannel()
+
+      if (status === 'completed') {
+        // The destination page performs one authenticated result fetch.
         router.push(`/audio/evaluation/${audioId}`)
         return
       }
 
-      if (evaluation.status === 'failed') {
-        setEvaluatingId(null)
-        setError(
-          evaluation.error_message || 'AI evaluation failed.'
-        )
-        setMessage('')
-        return
+      try {
+        const resultResponse = await apiFetch(`/audio/${audioId}/evaluation`)
+        const result = await resultResponse.json().catch(() => null)
+        if (!resultResponse.ok) {
+          throw new Error(result?.detail || 'AI evaluation failed.')
+        }
+        setActionError(result?.error_message || 'AI evaluation failed.')
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : 'AI evaluation failed.')
       }
-
-      timer = window.setTimeout(poll, 3000)
-    } catch (err) {
-      setEvaluatingId(null)
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to check evaluation status.'
-      )
-      setMessage('')
     }
+
+    const failStart = (err: unknown) => {
+      if (terminalHandled) return
+      terminalHandled = true
+      evaluationInFlightRef.current.delete(audioId)
+      setActionError(err instanceof Error ? err.message : 'Unable to start AI evaluation.')
+      setMessage('')
+      setEvaluatingId((current) => (current === audioId ? null : current))
+      removeEvaluationChannel()
+    }
+
+    channel = supabase
+      .channel(`audio-evaluation-${audioId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'audio_job_status',
+          filter: `audio_id=eq.${audioId}`,
+        },
+        (payload) => {
+          const event = payload.new as unknown as AudioJobStatusEvent
+          if (event?.stage !== 'evaluation') return
+          if (event.status === 'completed' || event.status === 'failed') {
+            void handleTerminal(event.status)
+          }
+        },
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'audio_job_status',
+          filter: `audio_id=eq.${audioId}`,
+        },
+        (payload) => {
+          const event = payload.new as unknown as AudioJobStatusEvent
+          if (event?.stage !== 'evaluation') return
+          if (event.status === 'completed' || event.status === 'failed') {
+            void handleTerminal(event.status)
+          }
+        },
+      )
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED' && !submitted && !terminalHandled) {
+          submitted = true
+          try {
+            // Subscribe before POST so an extremely fast worker cannot finish
+            // before the browser begins listening.
+            const response = await apiFetch(`/audio/${audioId}/evaluate`, { method: 'POST' })
+            const body = await response.json().catch(() => null)
+
+            if (!response.ok) {
+              throw new Error(body?.detail || `Evaluation failed: ${response.status}`)
+            }
+
+            if (terminalHandled) return
+            if (body?.status === 'completed') {
+              await handleTerminal('completed')
+              return
+            }
+
+            // The POST may have found an evaluation that was already pending
+            // or processing. In that case no new DB transition/event occurs,
+            // so reconcile once instead of waiting for an event that may never
+            // be emitted for this submission.
+            try {
+              const statusResponse = await apiFetch(`/audio/${audioId}/status`)
+              const statusBody = await statusResponse.json().catch(() => null)
+              if (!statusResponse.ok) {
+                throw new Error(
+                  statusBody?.detail || `Unable to verify evaluation status: ${statusResponse.status}`,
+                )
+              }
+              if (terminalHandled) return
+
+              const currentStatus = statusBody?.evaluation?.status
+              if (currentStatus === 'completed' || currentStatus === 'failed') {
+                await handleTerminal(currentStatus)
+                return
+              }
+            } catch (statusError) {
+              // The POST has already succeeded. Keep the Realtime listener alive;
+              // a status-read failure must not make the user submit a duplicate job.
+              setActionError(
+                statusError instanceof Error
+                  ? `Evaluation was submitted, but its status could not be verified: ${statusError.message}`
+                  : 'Evaluation was submitted; waiting for its live status update.',
+              )
+            }
+
+            if (!terminalHandled) {
+              setMessage('AI evaluation is in progress. This page will update when it finishes.')
+            }
+          } catch (err) {
+            failStart(err)
+          }
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          failStart(
+            new Error(
+              submitted
+                ? 'Live status disconnected. The evaluation may still be processing; reopen this recording and submit again only after checking its status.'
+                : 'Could not establish a secure live status connection. The evaluation was not submitted; try again.',
+            ),
+          )
+        }
+      })
+
+    evaluationChannelRef.current = channel
+    evaluationChannelAudioIdRef.current = audioId
   }
 
-  poll()
-}
+  const deleteAudio = async (audioId: string) => {
+    if (!window.confirm('Delete this audio recording and its evaluation?')) return
 
-  const deleteAudio = async (
-    audioId: string
-  ) => {
-    const confirmed = window.confirm(
-      'Delete this audio recording and its evaluation?'
-    )
-
-    if (!confirmed) return
-
-    setError('')
+    setActionError('')
     setMessage('Deleting recording…')
 
     try {
-      const response = await apiFetch(
-        `/audio/${audioId}`,
-        {
-          method: 'DELETE',
-        }
-      )
-
-      const body = await response
-        .json()
-        .catch(() => null)
+      const response = await apiFetch(`/audio/${audioId}`, { method: 'DELETE' })
+      const body = await response.json().catch(() => null)
 
       if (!response.ok) {
-        throw new Error(
-          body?.detail ||
-            `Delete failed: ${response.status}`
-        )
+        throw new Error(body?.detail || `Delete failed: ${response.status}`)
       }
 
-      if (processingAudioId === audioId) {
-        setProcessingAudioId(null)
+      setProcessingAudioId((current) => (current === audioId ? null : current))
+      evaluationInFlightRef.current.delete(audioId)
+      setEvaluatingId((current) => (current === audioId ? null : current))
+      if (evaluationChannelAudioIdRef.current === audioId && evaluationChannelRef.current) {
+        void supabase.removeChannel(evaluationChannelRef.current)
+        evaluationChannelRef.current = null
+        evaluationChannelAudioIdRef.current = null
       }
-
-      setItems((previous) =>
-        previous.filter((item) => item.id !== audioId)
-      )
-
-      setSelected((current) =>
-        current?.id === audioId
-          ? null
-          : current
-      )
-
+      setItems((previous) => previous.filter((item) => item.id !== audioId))
+      setSelected((current) => (current?.id === audioId ? null : current))
       setMessage('Audio deleted.')
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Delete failed.'
-      )
+      setActionError(err instanceof Error ? err.message : 'Delete failed.')
       setMessage('')
     }
   }
 
-  const openPicker = () => {
-    inputRef.current?.click()
-  }
-
   return (
-    <div className="flex min-h-screen">
-      <Sidebar />
+    <div className="flex min-h-screen min-w-0">
 
-      <main className="min-w-0 flex-1 p-5 sm:p-7 lg:p-10">
-        <div className="mx-auto max-w-7xl">
-          <header className="mb-8">
-            <p className="text-sm font-medium uppercase tracking-[0.18em] text-blue-400">
-              CRM Audio
-            </p>
-
-            <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
-              Call Recordings
-            </h1>
-
-            <p
-              className="mt-2 max-w-2xl text-sm leading-6 sm:text-base"
-              style={{
-                color: 'var(--text-muted)',
-              }}
-            >
-              Upload a sales call, let the CRM
-              process it, then run an AI evaluation.
-            </p>
+      <main className={`${styles.page} min-w-0 flex-1 px-3 py-4 sm:px-5 sm:py-6 lg:px-7 lg:py-7`}>
+        <div className="mx-auto w-full max-w-6xl space-y-5">
+          <header className="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-end sm:justify-between" style={{ borderColor: 'var(--border-soft)' }}>
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--accent)]">CRM / Audio</p>
+              <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">Call recordings</h1>
+              <p className="mt-1 max-w-xl text-sm leading-5" style={{ color: 'var(--text-muted)' }}>
+                Upload, process and evaluate your sales conversations.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 self-start rounded-lg border px-3 py-2 text-xs sm:self-auto" style={{ borderColor: 'var(--border-soft)', color: 'var(--text-muted)' }}>
+              <span className="h-2 w-2 rounded-full bg-emerald-400" />
+              Audio workspace
+            </div>
           </header>
 
           {(message || error) && (
-            <div className="mb-6 space-y-3">
+            <div className="space-y-2" aria-live="polite">
               {message && (
-                <div className="rounded-xl border border-blue-400/10 bg-blue-500/10 px-4 py-3 text-sm text-blue-200">
-                  {message}
+                <div className="flex items-start gap-2 rounded-lg border border-blue-400/20 bg-blue-500/[0.08] px-3 py-2.5 text-sm text-blue-800">
+                  <span className="mt-0.5">ⓘ</span><span className="min-w-0">{message}</span>
                 </div>
               )}
-
               {error && (
-                <div className="rounded-xl border border-rose-400/10 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
-                  {error}
+                <div className="flex items-start gap-2 rounded-lg border border-rose-400/20 bg-rose-500/[0.08] px-3 py-2.5 text-sm text-rose-700">
+                  <span className="mt-0.5">!</span><span className="min-w-0">{error}</span>
                 </div>
               )}
             </div>
           )}
 
           <section
-            className="rounded-2xl p-6"
-            style={{
-              background: 'var(--bg-card)',
-              border:
-                '1px solid rgba(255,255,255,0.08)',
-            }}
+            className="overflow-hidden rounded-2xl border p-4 sm:p-5"
+            style={{ background: 'var(--bg-card)', borderColor: 'var(--border-soft)' }}
           >
-            <div>
-              <h2 className="text-xl font-semibold">
-                Upload Call Recording
-              </h2>
-
-              <p
-                className="mt-1 text-sm"
-                style={{
-                  color: 'var(--text-muted)',
-                }}
-              >
-                Maximum 25 MB. Supported formats:
-                MP3, WAV, M4A, AAC, OGG, FLAC and WEBM.
-              </p>
+            <div className="mb-4 flex items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-500/10 text-lg text-[var(--accent)]">↑</div>
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold">Add a recording</h2>
+                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>MP3, WAV, M4A, AAC, OGG, FLAC or WEBM · Up to 25 MB</p>
+              </div>
             </div>
 
-            <div className="mt-6">
-              <label
-                htmlFor="audio-lead"
-                className="mb-2 block text-sm font-medium"
-              >
-                Associate with Lead
-              </label>
+            <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(220px,0.8fr)_minmax(0,1.2fr)] lg:items-start">
+              <div className="min-w-0">
+                <label className="mb-1.5 block text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Link to a lead <span className="font-normal">(optional)</span></label>
+                <LeadPicker selected={associatedLead} onSelect={chooseLead} disabled={uploading} />
+                <p className="mt-1.5 text-[11px] leading-4" style={{ color: 'var(--text-muted)' }}>
+                  Search by name or phone. Meta and manual leads are supported.
+                </p>
+              </div>
 
-              <select
-                id="audio-lead"
-                value={selectedLeadId}
-                onChange={(event) => {
-                  const nextLeadId = event.target.value
-                  setSelectedLeadId(nextLeadId)
-
-                  router.replace(
-                    nextLeadId
-                      ? `/audio?custom_lead_id=${nextLeadId}`
-                      : '/audio'
-                  )
+              <button
+                type="button"
+                onClick={() => inputRef.current?.click()}
+                onDragOver={(event) => {
+                  event.preventDefault()
+                  setDragging(true)
                 }}
-                className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white outline-none transition focus:border-blue-400/40"
+                onDragLeave={() => setDragging(false)}
+                onDrop={handleDrop}
+                className={`flex min-h-[132px] w-full flex-col items-center justify-center rounded-xl border border-dashed px-4 py-5 text-center transition focus:outline-none focus:ring-2 focus:ring-blue-400/60 ${
+                  dragging
+                    ? 'border-blue-400 bg-blue-500/10'
+                    : 'border-[var(--border-soft)] bg-[var(--bg-card)] hover:border-blue-400/50 hover:bg-blue-500/[0.04]'
+                }`}
               >
-                <option value="" className="bg-slate-900">
-                  All Leads / No Lead
-                </option>
-
-                {customLeads.map((lead) => (
-                  <option
-                    key={lead.id}
-                    value={lead.id}
-                    className="bg-slate-900"
-                  >
-                    {lead.full_name || 'Unnamed Lead'}
-                    {lead.phone_number
-                      ? ` — ${lead.phone_number}`
-                      : ''}
-                  </option>
-                ))}
-              </select>
-
-              <p
-                className="mt-2 text-xs"
-                style={{
-                  color: 'var(--text-muted)',
-                }}
-              >
-                Select the Custom Lead this recording belongs to.
-                Multiple calls can be stored for the same lead.
-              </p>
+                <span className="mb-2 flex h-9 w-9 items-center justify-center rounded-lg bg-blue-500/10 text-xl text-[var(--accent)]">＋</span>
+                <span className="text-sm font-semibold">{dragging ? 'Drop to add recording' : 'Choose an audio file'}</span>
+                <span className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>Drag and drop here, or browse your device</span>
+              </button>
             </div>
-
-            <button
-              type="button"
-              onClick={openPicker}
-              onDragOver={(event) => {
-                event.preventDefault()
-                setDragging(true)
-              }}
-              onDragLeave={() => {
-                setDragging(false)
-              }}
-              onDrop={handleDrop}
-              className={`mt-6 flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-12 text-center transition ${
-                dragging
-                  ? 'border-blue-400 bg-blue-500/10'
-                  : 'border-white/10 hover:border-white/20 hover:bg-white/[0.03]'
-              }`}
-            >
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-500/10 text-2xl text-blue-300">
-                ↑
-              </div>
-
-              <div className="mt-4 font-semibold">
-                Drop your audio here
-              </div>
-
-              <div
-                className="mt-1 text-sm"
-                style={{
-                  color: 'var(--text-muted)',
-                }}
-              >
-                or click to browse
-              </div>
-            </button>
 
             <input
               ref={inputRef}
@@ -870,46 +774,32 @@ const pollEvaluation = (audioId: string) => {
             />
 
             {file && (
-              <div className="mt-4 flex flex-col gap-4 rounded-xl border border-white/10 p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-medium">
-                    {file.name}
-                  </div>
-
-                  <div
-                    className="mt-1 text-xs"
-                    style={{
-                      color: 'var(--text-muted)',
-                    }}
-                  >
-                    {formatBytes(file.size)}
+              <div className="mt-4 flex min-w-0 flex-col gap-3 rounded-xl border border-blue-400/20 bg-blue-500/[0.05] p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-500/10 text-[var(--accent)]">♫</span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{file.name}</p>
+                    <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>{formatBytes(file.size)} · Ready to upload</p>
                   </div>
                 </div>
-
-                <div className="flex gap-2">
+                <div className="flex w-full gap-2 sm:w-auto">
                   <button
                     type="button"
                     onClick={() => {
                       setFile(null)
-
-                      if (inputRef.current) {
-                        inputRef.current.value = ''
-                      }
+                      if (inputRef.current) inputRef.current.value = ''
                     }}
-                    className="rounded-lg border border-white/10 px-4 py-2 text-sm hover:bg-white/5"
+                    className="flex-1 rounded-lg border border-[var(--border-soft)] px-3 py-2 text-xs font-medium transition hover:bg-[var(--accent-soft)] sm:flex-none"
                   >
                     Remove
                   </button>
-
                   <button
                     type="button"
                     onClick={uploadAudio}
                     disabled={uploading}
-                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="flex-1 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
                   >
-                    {uploading
-                      ? 'Uploading…'
-                      : 'Upload Audio'}
+                    {uploading ? 'Uploading…' : 'Upload recording'}
                   </button>
                 </div>
               </div>
@@ -917,335 +807,229 @@ const pollEvaluation = (audioId: string) => {
           </section>
 
           <section
-            className="mt-8 rounded-2xl p-6"
-            style={{
-              background: 'var(--bg-card)',
-              border:
-                '1px solid rgba(255,255,255,0.08)',
-            }}
+            className="min-w-0 rounded-2xl border p-4 sm:p-5"
+            style={{ background: 'var(--bg-card)', borderColor: 'var(--border-soft)' }}
           >
-            {selectedLeadId && (
-              <div className="mb-5 rounded-xl border border-violet-400/10 bg-violet-500/[0.05] px-4 py-3">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wider text-violet-300">
-                      Lead Audio History
-                    </p>
-                    <p className="mt-1 font-medium">
-                      {customLeads.find(
-                        (lead) => lead.id === selectedLeadId
-                      )?.full_name || 'Selected Lead'}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedLeadId('')
-                      router.replace('/audio')
-                    }}
-                    className="w-fit rounded-lg border border-white/10 px-3 py-2 text-sm hover:bg-white/5"
-                  >
-                    Show All Audio
-                  </button>
+            {leadFilter && (
+              <div className="mb-4 flex flex-col gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-surface)] px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">Filtered by lead</p>
+                  <p className="mt-0.5 truncate text-sm font-medium">{associatedLead ? leadLabel(associatedLead) : 'Selected lead'}</p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => chooseLead(null)}
+                  className="w-fit rounded-md border border-[var(--border-soft)] px-2.5 py-1.5 text-xs font-medium transition hover:bg-[var(--accent-soft)]"
+                >
+                  Clear filter
+                </button>
               </div>
             )}
 
-            <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <h2 className="text-xl font-semibold">
-                  {selectedLeadId
-                    ? 'Previous Recordings'
-                    : 'Call Recordings'}
-                </h2>
-
-                <p
-                  className="mt-1 text-sm"
-                  style={{
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  {selectedLeadId
-                    ? 'Previous calls for this lead'
-                    : 'Upload → Process → Evaluate'}
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold">{leadFilter ? 'Lead recordings' : 'All recordings'}</h2>
+                <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  {items.length} {items.length === 1 ? 'recording' : 'recordings'} · Upload → Process → Evaluate
                 </p>
               </div>
-
-              {items.length > 0 && (
-                <button
-                  type="button"
-                  onClick={loadAudio}
-                  className="w-fit rounded-lg border border-white/10 px-3 py-2 text-sm hover:bg-white/5"
-                >
-                  Refresh
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={reload}
+                disabled={loading}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-soft)] px-3 py-2 text-xs font-medium transition hover:bg-[var(--accent-soft)] disabled:opacity-50"
+              >
+                <span aria-hidden="true">↻</span> Refresh
+              </button>
             </div>
 
-            {loading ? (
-              <div className="rounded-xl border border-white/10 p-6 text-sm text-white/50">
+            {loading && items.length === 0 ? (
+              <div className="rounded-xl border border-[var(--border-soft)] px-4 py-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
                 Loading recordings…
               </div>
-            ) : items.length === 0 ? (
-              <div className="rounded-xl border border-white/10 p-8 text-center">
-                <div className="font-medium">
-                  No recordings yet
-                </div>
-
-                <div
-                  className="mt-1 text-sm"
-                  style={{
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  Upload your first sales call to get
-                  started.
-                </div>
+            ) : isEmpty ? (
+              <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[var(--bg-surface)] px-4 py-9 text-center">
+                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--bg-surface)] text-xl" style={{ color: 'var(--text-muted)' }}>♫</div>
+                <p className="mt-3 text-sm font-semibold">{leadFilter ? 'No recordings for this lead' : 'No recordings yet'}</p>
+                <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>Your uploaded calls will appear here.</p>
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-2.5">
                 {items.map((item) => (
                   <article
                     key={item.id}
-                    className="rounded-xl border border-white/10 p-4"
+                    className={`min-w-0 rounded-xl border p-3 transition sm:p-4 ${
+                      selected?.id === item.id ? 'border-blue-400/40 bg-blue-500/[0.045]' : 'border-[var(--border-soft)] bg-[var(--bg-surface)] hover:border-[var(--accent)]'
+                    }`}
                   >
-                    <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-                      <div className="min-w-0">
-                        <div className="truncate font-medium">
-                          {item.original_filename}
+                    <div className="flex min-w-0 items-start gap-3">
+                      <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-surface)] text-lg text-[var(--accent)] sm:flex">♫</div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                          <div className="min-w-0">
+                            <h3 className="break-all text-sm font-semibold leading-5">{item.original_filename}</h3>
+                            <p className="mt-1 text-[11px] leading-4" style={{ color: 'var(--text-muted)' }}>
+                              {formatBytes(item.file_size)} <span className="px-1">·</span> {formatDate(item.created_at)}
+                            </p>
+                            {item.custom_lead_id && (
+                              <p className="mt-1 truncate text-xs text-[var(--accent)]">
+                                {item.lead_name || 'Unnamed Lead'}{item.lead_phone ? ` · ${item.lead_phone}` : ''}
+                              </p>
+                            )}
+                          </div>
+                          <span className={`inline-flex w-fit shrink-0 items-center rounded-full border px-2.5 py-1 text-[10px] font-semibold ${statusClass(item.status)}`}>
+                            <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-current" />
+                            {statusLabel(item.status)}
+                          </span>
                         </div>
 
-                        {item.custom_lead_id && (
-                          <div className="mt-2 text-xs text-violet-300">
-                            Lead: {item.lead_name || 'Unnamed Lead'}
-                            {item.lead_phone
-                              ? ` · ${item.lead_phone}`
-                              : ''}
+                        {item.error_message && (
+                          <div className="mt-2 rounded-lg border border-rose-400/15 bg-rose-500/[0.07] px-3 py-2 text-xs leading-5 text-rose-700">
+                            {item.error_message}
                           </div>
                         )}
 
-                        <div
-                          className="mt-1 text-xs"
-                          style={{
-                            color:
-                              'var(--text-muted)',
-                          }}
-                        >
-                          {formatBytes(
-                            item.file_size
-                          )}{' '}
-                          ·{' '}
-                          {formatDate(
-                            item.created_at
+                        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--border-soft)] pt-3">
+                          <button
+                            type="button"
+                            onClick={() => openAudio(item.id)}
+                            className="rounded-lg border border-[var(--border-soft)] px-3 py-2 text-xs font-medium transition hover:bg-[var(--accent-soft)]"
+                          >
+                            {item.status === 'completed' ? 'View result' : 'View status'}
+                          </button>
+
+                          {item.status === 'completed' && (
+                            <button
+                              type="button"
+                              disabled={evaluatingId !== null}
+                              onClick={() => evaluateAudio(item.id)}
+                              className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {evaluatingId === item.id ? 'Starting…' : 'AI evaluation'}
+                            </button>
                           )}
+
+                          {item.status === 'failed' && (
+                            <button
+                              type="button"
+                              onClick={() => retryAudio(item.id)}
+                              className="rounded-lg border border-amber-400/25 bg-amber-500/[0.08] px-3 py-2 text-xs font-semibold text-amber-700 transition hover:bg-amber-500/[0.14]"
+                            >
+                              Retry processing
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => deleteAudio(item.id)}
+                            className="ml-auto rounded-lg px-3 py-2 text-xs font-medium text-rose-700 transition hover:bg-rose-500/10"
+                          >
+                            Delete
+                          </button>
                         </div>
                       </div>
-
-                      <span
-                        className={`inline-flex w-fit rounded-full border px-3 py-1 text-xs font-medium ${statusClass(item.status)}`}
-                      >
-                        {statusLabel(item.status)}
-                      </span>
-                    </div>
-
-                    {item.error_message && (
-                      <div className="mt-3 rounded-lg border border-rose-400/10 bg-rose-500/10 p-3 text-xs text-rose-200">
-                        {item.error_message}
-                      </div>
-                    )}
-
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openAudio(item.id)
-                        }
-                        className="rounded-lg border border-white/10 px-3 py-2 text-sm hover:bg-white/5"
-                      >
-                        {item.status ===
-                        'completed'
-                          ? 'View Result'
-                          : 'View Status'}
-                      </button>
-
-                      {item.status ===
-                        'completed' && (
-                        <button
-                          type="button"
-                          disabled={
-                            evaluatingId ===
-                            item.id
-                          }
-                          onClick={() =>
-                            evaluateAudio(
-                              item.id
-                            )
-                          }
-                          className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          {evaluatingId ===
-                          item.id
-                            ? 'Starting…'
-                            : 'AI Evaluation'}
-                        </button>
-                      )}
-
-                      {item.status === 'failed' && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            retryAudio(item.id)
-                          }
-                          className="rounded-lg bg-amber-600 px-3 py-2 text-sm font-medium hover:bg-amber-500"
-                        >
-                          Retry
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          deleteAudio(item.id)
-                        }
-                        className="rounded-lg border border-rose-400/20 px-3 py-2 text-sm text-rose-300 hover:bg-rose-500/10"
-                      >
-                        Delete
-                      </button>
                     </div>
                   </article>
                 ))}
+
+                {loading && items.length > 0 && (
+                  <div className="py-3 text-center text-xs" style={{ color: 'var(--text-muted)' }}>Loading more recordings…</div>
+                )}
+
+                {nextCursor && <div ref={sentinelRef} className="h-4" />}
               </div>
             )}
           </section>
 
           {selected && (
             <section
-              className="mt-8 rounded-2xl p-6"
-              style={{
-                background: 'var(--bg-card)',
-                border:
-                  '1px solid rgba(255,255,255,0.08)',
-              }}
+              ref={resultPanelRef}
+              aria-labelledby="audio-result-heading"
+              className="min-w-0 scroll-mt-4 rounded-2xl border p-4 sm:p-5"
+              style={{ background: 'var(--bg-card)', borderColor: 'var(--border-soft)' }}
             >
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex min-w-0 flex-col gap-3 border-b border-[var(--border-soft)] pb-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0">
-                  <h2 className="truncate text-xl font-semibold">
-                    {selected.original_filename}
-                  </h2>
-
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-[var(--accent)]">Recording details</p>
+                  <h2 id="audio-result-heading" className="mt-1 break-words text-base font-semibold">{selected.original_filename}</h2>
                   {selected.custom_lead_id && (
-                    <p className="mt-1 text-xs text-violet-300">
-                      Lead: {selected.lead_name || 'Unnamed Lead'}
-                      {selected.lead_phone
-                        ? ` · ${selected.lead_phone}`
-                        : ''}
+                    <p className="mt-1 text-xs text-[var(--accent)]">
+                      {selected.lead_name || 'Unnamed Lead'}{selected.lead_phone ? ` · ${selected.lead_phone}` : ''}
                     </p>
                   )}
-
-                  <p
-                    className="mt-1 text-sm"
-                    style={{
-                      color:
-                        'var(--text-muted)',
-                    }}
-                  >
-                    {statusLabel(
-                      selected.status
-                    )}{' '}
-                    ·{' '}
-                    {formatDate(
-                      selected.updated_at
-                    )}
-                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className={`inline-flex items-center rounded-full border px-2.5 py-1 font-semibold ${statusClass(selected.status)}`}>{statusLabel(selected.status)}</span>
+                    <span style={{ color: 'var(--text-muted)' }}>{formatBytes(selected.file_size)}</span>
+                    <span style={{ color: 'var(--text-muted)' }}>Updated {formatDate(selected.updated_at)}</span>
+                  </div>
                 </div>
 
-                {selected.status ===
-                  'completed' && (
+                <div className="flex shrink-0 gap-2">
+                  {selected.status === 'completed' && (
+                    <button
+                      type="button"
+                      onClick={() => evaluateAudio(selected.id)}
+                      disabled={evaluatingId !== null}
+                      className="flex-1 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
+                    >
+                      {evaluatingId === selected.id ? 'Starting…' : 'AI evaluation'}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() =>
-                      evaluateAudio(
-                        selected.id
-                      )
-                    }
-                    disabled={
-                      evaluatingId ===
-                      selected.id
-                    }
-                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium hover:bg-blue-500 disabled:opacity-50"
+                    onClick={() => setSelected(null)}
+                    className="rounded-lg border border-[var(--border-soft)] px-3 py-2 text-xs font-medium transition hover:bg-[var(--accent-soft)]"
                   >
-                    {evaluatingId ===
-                    selected.id
-                      ? 'Starting…'
-                      : 'AI Evaluation'}
+                    Close
                   </button>
-                )}
+                </div>
               </div>
 
               {selected.summary && (
-                <div className="mt-6">
-                  <h3 className="text-sm font-semibold">
-                    Summary
-                  </h3>
-
-                  <p
-                    className="mt-2 text-sm leading-6"
-                    style={{
-                      color:
-                        'var(--text-muted)',
-                    }}
-                  >
+                <div className="mt-4 rounded-xl border border-blue-400/15 bg-blue-500/[0.045] p-3.5 sm:p-4">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--accent)]">Call summary</h3>
+                  <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6" style={{ color: 'var(--text-primary, var(--text-muted))' }}>
                     {selected.summary}
                   </p>
                 </div>
               )}
 
-              {selected.key_points &&
-                selected.key_points.length >
-                  0 && (
-                  <div className="mt-6">
-                    <h3 className="text-sm font-semibold">
-                      Key Points
-                    </h3>
+              <div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
+                <ResultList id={`${selected.id}-points`} title="Key points" values={selected.key_points} />
+                <ResultList id={`${selected.id}-actions`} title="Action items" values={selected.action_items} />
+                <ResultList id={`${selected.id}-decisions`} title="Decisions" values={selected.decisions} />
+                <ResultList id={`${selected.id}-follow-up`} title="Follow-up" values={selected.follow_up} />
+              </div>
 
-                    <ul className="mt-2 space-y-2 text-sm text-white/60">
-                      {selected.key_points.map(
-                        (point, index) => (
-                          <li key={index}>
-                            • {point}
-                          </li>
-                        )
-                      )}
-                    </ul>
-                  </div>
-                )}
+              {selected.transcript && (
+                <details className="mt-3 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-surface)] p-3.5">
+                  <summary className="cursor-pointer select-none text-xs font-semibold">View full transcript</summary>
+                  <p
+                    className="mt-3 max-h-[420px] overflow-y-auto whitespace-pre-wrap break-words border-t border-[var(--border-soft)] pt-3 text-sm leading-6"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    {selected.transcript}
+                  </p>
+                </details>
+              )}
 
-              {selected.action_items &&
-                selected.action_items.length >
-                  0 && (
-                  <div className="mt-6">
-                    <h3 className="text-sm font-semibold">
-                      Action Items
-                    </h3>
-
-                    <ul className="mt-2 space-y-2 text-sm text-white/60">
-                      {selected.action_items.map(
-                        (item, index) => (
-                          <li key={index}>
-                            • {item}
-                          </li>
-                        )
-                      )}
-                    </ul>
-                  </div>
+              {!selected.summary &&
+                !selected.transcript &&
+                !selected.key_points?.length &&
+                !selected.action_items?.length &&
+                !selected.decisions?.length &&
+                !selected.follow_up?.length &&
+                selected.status !== 'failed' && (
+                  <p className="mt-4 rounded-xl border border-dashed border-[var(--border-soft)] px-4 py-5 text-sm" style={{ color: 'var(--text-muted)' }}>
+                    No processing result is available yet. Open the recording again after processing finishes.
+                  </p>
                 )}
             </section>
           )}
         </div>
       </main>
     </div>
-   )
+  )
 }
 
 export default function AudioPage() {
@@ -1253,9 +1037,7 @@ export default function AudioPage() {
     <Suspense
       fallback={
         <div className="flex min-h-screen items-center justify-center">
-          <div className="text-sm text-white/50">
-            Loading audio…
-          </div>
+          <div className="text-sm text-[var(--text-muted)]">Loading audio…</div>
         </div>
       }
     >

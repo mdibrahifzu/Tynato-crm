@@ -1,7 +1,12 @@
 'use client'
 
-import LeadsBoard from '../components/LeadsBoard'
+import { Suspense } from 'react'
+import ManualLeadsPage from '@/app/components/leads/ManualLeadsPage'
 
 export default function CustomLeadPage() {
-  return <LeadsBoard source="import" />
+  return (
+    <Suspense fallback={null}>
+      <ManualLeadsPage />
+    </Suspense>
+  )
 }

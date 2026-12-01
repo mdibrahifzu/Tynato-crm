@@ -1,6 +1,6 @@
 import LegalShell from "../components/LegalShell";
 
-export const dynamic = "force-dynamic";
+
 export const metadata = { title: "Deletion Request Status · Tynato CRM" };
 
 type StatusResponse = {

@@ -1,18 +1,11 @@
 "use client"
 
 import Link from "next/link"
-import Sidebar from "@/app/components/Sidebar"
-import { useEffect } from "react"
-import { apiFetch } from "@/app/lib/api"
 
 export default function IntegrationsPage() {
-    useEffect(() => {
-    void apiFetch("/meta/sync-now", { method: "POST" }).catch(() => {})
-  }, [])
   return (
     <div className="min-h-screen" style={{ background: "var(--bg-main)", color: "var(--text-primary)" }}>
       <div className="flex min-h-screen">
-        <Sidebar />
 
         <main className="min-w-0 flex-1 overflow-x-hidden">
           <div className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">

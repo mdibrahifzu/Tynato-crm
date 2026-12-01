@@ -1,7 +1,6 @@
 'use client'
 
 import Link from 'next/link'
-import Sidebar from '@/app/components/Sidebar'
 
 const integrations = [
   {
@@ -44,7 +43,6 @@ export default function IntegrationsSettingsPage() {
       className="flex min-h-screen"
       style={{ background: 'var(--bg-main)' }}
     >
-      <Sidebar />
 
       <main className="min-w-0 flex-1">
         <div className="mx-auto w-full max-w-6xl px-5 py-7 sm:px-8 lg:px-10">

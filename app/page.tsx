@@ -60,12 +60,12 @@ function WorkspacePreview() {
         <div className="grid min-h-[390px] grid-cols-[112px_1fr] sm:grid-cols-[150px_1fr]">
           <aside className="border-r border-[#e9ede8] bg-[#f8faf7] px-2.5 py-4 sm:px-3.5">
             <div className="mb-7 flex items-center gap-2 px-1">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#245b42] text-[11px] font-semibold text-white">T</div>
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#002366] text-[11px] font-semibold text-white">T</div>
               <span className="hidden text-xs font-semibold tracking-tight text-[#25382b] sm:block">Tynato</span>
             </div>
             <p className="mb-2 px-2 text-[8px] font-semibold uppercase tracking-[0.16em] text-[#9aa49a]">Workspace</p>
             <nav aria-label="Workspace preview" className="space-y-1 text-[10px] sm:text-[11px]">
-              <div className="rounded-md bg-[#e8f0e9] px-2.5 py-2 font-medium text-[#245b42]">Overview</div>
+              <div className="rounded-md bg-[#e8f0e9] px-2.5 py-2 font-medium text-[#002366]">Overview</div>
               <div className="rounded-md px-2.5 py-2 text-[#68766b]">Leads</div>
               <div className="rounded-md px-2.5 py-2 text-[#68766b]">Follow-ups</div>
               <div className="rounded-md px-2.5 py-2 text-[#68766b]">Call insights</div>
@@ -162,18 +162,18 @@ export default function HomePage() {
       <header className="sticky top-0 z-30 border-b border-[#e6eae4] bg-[#f7f8f5]/95 backdrop-blur-sm">
         <div className="mx-auto flex h-[72px] max-w-[1200px] items-center justify-between px-5 sm:px-8">
           <Link href="/" className="flex items-center gap-3" aria-label="Tynato CRM home">
-            <span className="flex h-9 w-9 items-center justify-center rounded-[9px] bg-[#245b42] text-sm font-semibold text-white">T</span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-[9px] bg-[#002366] text-sm font-semibold text-white">T</span>
             <span>
               <span className="block text-[16px] font-semibold leading-tight tracking-[-0.03em] text-[#23362a]">Tynato</span>
               <span className="mt-0.5 block text-[8px] font-semibold uppercase tracking-[0.19em] text-[#829084]">Customer relationship management</span>
             </span>
           </Link>
           <nav className="hidden items-center gap-8 text-[13px] font-medium text-[#68766b] md:flex" aria-label="Main navigation">
-            <a href="#workspace" className="transition hover:text-[#245b42]">Workspace</a>
-            <a href="#capabilities" className="transition hover:text-[#245b42]">What you can do</a>
-            <a href="#approach" className="transition hover:text-[#245b42]">Our approach</a>
+            <a href="#workspace" className="transition hover:text-[#002366]">Workspace</a>
+            <a href="#capabilities" className="transition hover:text-[#002366]">What you can do</a>
+            <a href="#approach" className="transition hover:text-[#002366]">Our approach</a>
           </nav>
-          <Link href="/login" className="inline-flex items-center gap-2 rounded-md bg-[#245b42] px-4 py-2.5 text-[12px] font-semibold text-white transition hover:bg-[#1d4b36] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#245b42]">
+          <Link href="/login" className="inline-flex items-center gap-2 rounded-md bg-[#002366] px-4 py-2.5 text-[12px] font-semibold text-white transition hover:bg-[#1d4b36] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#002366]">
             Sign in <ArrowUpRight />
           </Link>
         </div>
@@ -192,7 +192,7 @@ export default function HomePage() {
               Tynato brings lead management, team follow-ups and call insights into one calm, connected workspace — so the next step is easier to see and act on.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <Link href="/login" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-md bg-[#245b42] px-5 text-[13px] font-semibold text-white transition hover:bg-[#1d4b36] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#245b42]">
+              <Link href="/login" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-md bg-[#002366] px-5 text-[13px] font-semibold text-white transition hover:bg-[#1d4b36] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#002366]">
                 Open your workspace <ArrowUpRight />
               </Link>
               <a href="#capabilities" className="inline-flex min-h-12 items-center justify-center rounded-md border border-[#d9e1d8] bg-white px-5 text-[13px] font-semibold text-[#405548] transition hover:border-[#b9cbb9] hover:bg-[#fbfcfa]">
@@ -263,7 +263,7 @@ export default function HomePage() {
             <h2 className="mt-3 text-[30px] font-semibold tracking-[-0.04em] text-[#24362b] sm:text-[36px]">Keep the next customer conversation moving.</h2>
             <p className="mt-3 text-[14px] leading-7 text-[#768278]">Sign in to continue managing your leads, follow-ups and team workflow.</p>
           </div>
-          <Link href="/login" className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 self-start rounded-md bg-[#245b42] px-5 text-[13px] font-semibold text-white transition hover:bg-[#1d4b36] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#245b42] md:self-center">
+          <Link href="/login" className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 self-start rounded-md bg-[#002366] px-5 text-[13px] font-semibold text-white transition hover:bg-[#1d4b36] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#002366] md:self-center">
             Sign in to Tynato <ArrowUpRight />
           </Link>
         </div>
@@ -272,7 +272,7 @@ export default function HomePage() {
       <footer className="border-t border-[#e5eae4] bg-[#f7f8f5]">
         <div className="mx-auto flex max-w-[1200px] flex-col gap-3 px-5 py-6 text-[11px] text-[#879287] sm:px-8 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#245b42] text-[10px] font-semibold text-white">T</span>
+            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#002366] text-[10px] font-semibold text-white">T</span>
             <span className="font-medium text-[#536257]">Tynato CRM</span>
           </div>
           <p>Lead management · Team follow-ups · Call insights</p>

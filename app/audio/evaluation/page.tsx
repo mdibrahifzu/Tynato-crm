@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import Sidebar from '@/app/components/Sidebar'
 import { apiFetch } from '@/app/lib/api'
 
 type AudioItem = {
@@ -145,140 +144,233 @@ export default function AudioEvaluationPage() {
   )
 
   return (
-    <div className="flex min-h-screen">
-      <Sidebar />
+    <div className="crm-page flex min-h-screen">
 
-      <main className="min-w-0 flex-1 p-5 sm:p-7 lg:p-10">
-        <div className="mx-auto max-w-6xl">
-          <div className="mb-8">
+      <main className="min-w-0 flex-1 px-4 py-5 sm:px-6 sm:py-7 lg:px-9 lg:py-9">
+        <div className="mx-auto w-full max-w-6xl">
+          <header className="mb-7 sm:mb-8">
             <button
               type="button"
               onClick={() => router.push('/audio')}
-              className="mb-5 text-sm text-white/45 hover:text-white"
+              className="mb-5 inline-flex min-h-9 items-center gap-2 rounded-lg px-2.5 text-sm font-medium transition-colors hover:bg-[var(--bg-surface)]"
+              style={{ color: 'var(--text-muted)' }}
             >
-              ← Back to Call Recordings
+              <span aria-hidden="true">←</span>
+              Back to Call Recordings
             </button>
 
-            <p className="text-sm font-medium uppercase tracking-[0.18em] text-blue-400">
-              AI Sales Analysis
-            </p>
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+              <div className="min-w-0">
+                <div
+                  className="mb-3 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold tracking-wide"
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                  }}
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: 'var(--accent)' }}
+                  />
+                  AI SALES ANALYSIS
+                </div>
 
-            <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
-              {customLeadId
-                ? 'Lead Call Evaluation'
-                : 'Call Evaluation'}
-            </h1>
+                <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl" style={{ color: 'var(--text-primary)' }}>
+                  {customLeadId
+                    ? 'Lead Call Evaluation'
+                    : 'Call Evaluation'}
+                </h1>
 
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-white/50 sm:text-base">
-              {customLeadId
-                ? 'Select a completed call for this lead to run the AI performance evaluation.'
-                : 'Select a completed sales call to run the AI performance evaluation.'}
-            </p>
-          </div>
+                <p className="mt-2 max-w-2xl text-sm leading-6 sm:text-[15px]" style={{ color: 'var(--text-muted)' }}>
+                  {customLeadId
+                    ? 'Select a completed call for this lead to run the AI performance evaluation.'
+                    : 'Select a completed sales call to run the AI performance evaluation.'}
+                </p>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-3 rounded-xl px-4 py-3" style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-soft)' }}>
+                <div
+                  className="flex h-9 w-9 items-center justify-center rounded-lg text-sm font-semibold"
+                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                  aria-hidden="true"
+                >
+                  {completedCalls.length}
+                </div>
+                <div>
+                  <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Completed calls</p>
+                  <p className="mt-0.5 text-xs" style={{ color: 'var(--text-soft)' }}>Ready for evaluation</p>
+                </div>
+              </div>
+            </div>
+          </header>
 
           {customLeadId && (
-            <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-violet-400/10 bg-violet-500/[0.05] p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <p className="text-xs font-medium uppercase tracking-wider text-violet-300">
-                  Lead-specific evaluations
-                </p>
-                <p className="mt-1 text-sm text-white/55">
-                  Only recordings linked to the selected Custom Lead are shown.
-                </p>
+            <section
+              className="crm-card mb-5 flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
+              style={{ backgroundColor: 'var(--accent-soft)' }}
+            >
+              <div className="flex min-w-0 items-start gap-3">
+                <span
+                  className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-sm font-semibold"
+                  style={{ backgroundColor: 'var(--bg-card)', color: 'var(--accent)' }}
+                  aria-hidden="true"
+                >
+                  L
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                    Lead-specific evaluations
+                  </p>
+                  <p className="mt-1 text-sm leading-5" style={{ color: 'var(--text-muted)' }}>
+                    Only recordings linked to the selected Custom Lead are shown.
+                  </p>
+                </div>
               </div>
 
               <button
                 type="button"
                 onClick={() => router.replace('/audio/evaluation')}
-                className="w-fit rounded-lg border border-white/10 px-3 py-2 text-sm hover:bg-white/5"
+                className="inline-flex min-h-10 w-full items-center justify-center rounded-lg border px-3.5 text-sm font-medium transition-colors hover:bg-[var(--bg-card)] sm:w-auto"
+                style={{ borderColor: 'var(--border-soft)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }}
               >
-                Show All Calls
+                Show all calls
               </button>
-            </div>
+            </section>
           )}
 
           {error && (
-            <div className="mb-6 rounded-xl border border-rose-400/10 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+            <div
+              role="alert"
+              className="mb-5 rounded-xl border px-4 py-3 text-sm leading-6"
+              style={{
+                borderColor: 'var(--danger, #dc2626)',
+                backgroundColor: 'var(--danger-soft, rgba(220, 38, 38, 0.08))',
+                color: 'var(--danger, #dc2626)',
+              }}
+            >
               {error}
             </div>
           )}
 
           {loading ? (
-            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-white/50">
-              Loading completed recordings…
-            </div>
+            <section className="crm-card p-5 sm:p-7" aria-live="polite" aria-busy="true">
+              <div className="mb-5 h-4 w-36 animate-pulse rounded" style={{ backgroundColor: 'var(--bg-surface)' }} />
+              <div className="space-y-3">
+                <div className="h-20 animate-pulse rounded-xl" style={{ backgroundColor: 'var(--bg-surface)' }} />
+                <div className="h-20 animate-pulse rounded-xl" style={{ backgroundColor: 'var(--bg-surface)' }} />
+              </div>
+              <p className="mt-4 text-sm" style={{ color: 'var(--text-muted)' }}>Loading completed recordings…</p>
+            </section>
           ) : completedCalls.length === 0 ? (
-            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-10 text-center">
-              <div className="text-lg font-semibold">
+            <section className="crm-card px-5 py-12 text-center sm:px-8">
+              <div
+                className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl text-xl"
+                style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                aria-hidden="true"
+              >
+                ♪
+              </div>
+              <h2 className="mt-5 text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>
                 {customLeadId
                   ? 'No completed recordings for this lead'
                   : 'No completed recordings'}
-              </div>
-
-              <p className="mt-2 text-sm text-white/45">
+              </h2>
+              <p className="mx-auto mt-2 max-w-md text-sm leading-6" style={{ color: 'var(--text-muted)' }}>
                 Upload a call recording and wait until processing is complete before evaluating it.
               </p>
-
               <button
                 type="button"
                 onClick={() => router.push('/audio')}
-                className="mt-6 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium hover:bg-blue-500"
+                className="mt-6 inline-flex min-h-11 items-center justify-center rounded-lg px-5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+                style={{ backgroundColor: 'var(--accent)' }}
               >
                 Go to Call Recordings
               </button>
-            </div>
+            </section>
           ) : (
-            <div className="space-y-4">
-              {completedCalls.map((item) => (
-                <article
-                  key={item.id}
-                  className="rounded-2xl border border-white/10 bg-white/[0.03] p-5"
-                >
-                  <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-                    <div className="min-w-0">
-                      <h2 className="truncate text-base font-semibold">
-                        {item.original_filename}
-                      </h2>
+            <section aria-label="Completed call recordings">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  Available recordings
+                </h2>
+                <span className="text-xs" style={{ color: 'var(--text-soft)' }}>
+                  {completedCalls.length} {completedCalls.length === 1 ? 'recording' : 'recordings'}
+                </span>
+              </div>
 
-                      {item.custom_lead_id && (
-                        <p className="mt-2 text-xs text-violet-300">
-                          Lead: {item.lead_name || 'Unnamed Lead'}
-                          {item.lead_phone
-                            ? ` · ${item.lead_phone}`
-                            : ''}
-                        </p>
-                      )}
+              <div className="space-y-3">
+                {completedCalls.map((item) => (
+                  <article
+                    key={item.id}
+                    className="crm-card p-4 transition-shadow sm:p-5"
+                  >
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+                      <div className="flex min-w-0 items-start gap-3.5">
+                        <div
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-base"
+                          style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                          aria-hidden="true"
+                        >
+                          ♪
+                        </div>
 
-                      <p className="mt-1 text-xs text-white/35">
-                        {formatBytes(item.file_size)} ·{' '}
-                        {formatDate(item.created_at)}
-                      </p>
+                        <div className="min-w-0 flex-1">
+                          <h3 className="break-words text-sm font-semibold leading-6 sm:text-[15px]" style={{ color: 'var(--text-primary)' }}>
+                            {item.original_filename}
+                          </h3>
 
-                      {item.summary && (
-                        <p className="mt-3 line-clamp-2 text-sm leading-6 text-white/50">
-                          {item.summary}
-                        </p>
-                      )}
+                          {item.custom_lead_id && (
+                            <p className="mt-1.5 break-words text-xs font-medium" style={{ color: 'var(--accent)' }}>
+                              Lead: {item.lead_name || 'Unnamed Lead'}
+                              {item.lead_phone
+                                ? ` · ${item.lead_phone}`
+                                : ''}
+                            </p>
+                          )}
+
+                          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs" style={{ color: 'var(--text-soft)' }}>
+                            <span>{formatBytes(item.file_size)}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{formatDate(item.created_at)}</span>
+                            <span
+                              className="ml-1 inline-flex items-center rounded-full px-2 py-0.5 font-medium"
+                              style={{ backgroundColor: 'var(--success-soft, rgba(22, 163, 74, 0.10))', color: 'var(--success, #15803d)' }}
+                            >
+                              Completed
+                            </span>
+                          </div>
+
+                          {item.summary && (
+                            <p className="mt-3 line-clamp-2 text-sm leading-6" style={{ color: 'var(--text-muted)' }}>
+                              {item.summary}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex w-full shrink-0 sm:w-auto sm:pl-2">
+                        <button
+                          type="button"
+                          disabled={evaluatingId === item.id}
+                          onClick={() => evaluateAudio(item.id)}
+                          className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-5 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-55 sm:w-auto"
+                          style={{ backgroundColor: 'var(--accent)' }}
+                        >
+                          {evaluatingId === item.id ? (
+                            <>
+                              <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" aria-hidden="true" />
+                              Starting evaluation…
+                            </>
+                          ) : (
+                            'AI Evaluation'
+                          )}
+                        </button>
+                      </div>
                     </div>
-
-                    <button
-                      type="button"
-                      disabled={
-                        evaluatingId === item.id
-                      }
-                      onClick={() =>
-                        evaluateAudio(item.id)
-                      }
-                      className="shrink-0 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {evaluatingId === item.id
-                        ? 'Starting Evaluation…'
-                        : 'AI Evaluation'}
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
+                  </article>
+                ))}
+              </div>
+            </section>
           )}
         </div>
       </main>

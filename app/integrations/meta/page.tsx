@@ -2,9 +2,7 @@
 
 import Link from "next/link"
 import { useEffect, useMemo, useState } from "react"
-import Sidebar from "@/app/components/Sidebar"
 import { apiFetch } from "@/app/lib/api"
-void apiFetch('/meta/sync-now', { method: 'POST' }).catch(() => {})
 type Connection = {
   id: string
   meta_user_id?: string | null
@@ -23,6 +21,7 @@ type MetaPage = {
   page_name: string
   page_category: string | null
   status: string
+  is_selected: boolean
   last_seen_at: string | null
   updated_at: string | null
 }
@@ -84,7 +83,7 @@ function Button({
   const styles = variant === "primary"
     ? { background: "#2563eb", color: "#fff", borderColor: "transparent" }
     : variant === "danger"
-      ? { background: "rgba(239,68,68,0.08)", color: "#fca5a5", borderColor: "rgba(239,68,68,0.20)" }
+      ? { background: "rgba(239,68,68,0.08)", color: "#dd2828", borderColor: "rgba(227, 21, 21, 0.9)" }
       : { background: "var(--bg-card)", color: "var(--text-primary)", borderColor: "var(--border-soft)" }
 
   return (
@@ -125,10 +124,11 @@ export default function MetaIntegrationPage() {
     return body
   }
 
-  async function loadAll() {
+  async function loadAll(options: { silent?: boolean } = {}) {
+    const silent = options.silent === true
     setError("")
     try {
-      setLoading(true)
+      if (!silent) setLoading(true)
       const responses = await Promise.all([
         apiFetch("/meta/connections"),
         apiFetch("/meta/pages"),
@@ -148,7 +148,7 @@ export default function MetaIntegrationPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load Meta integration")
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
 
@@ -177,6 +177,87 @@ export default function MetaIntegrationPage() {
       await loadAll()
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to discover Meta assets")
+    } finally {
+      setBusy("")
+    }
+  }
+
+  async function updateAssetSelection(
+    assetType: "page" | "ad_account" | "lead_form",
+    assetId: string,
+    isSelected: boolean,
+  ) {
+    if (!connection) return
+    const operation = `selection:${assetType}:${assetId}`
+    try {
+      setBusy(operation)
+      setMessage("")
+      setError("")
+      await readJson(await apiFetch(
+        `/meta/connections/${connection.id}/assets/${assetType}/${encodeURIComponent(assetId)}/selection`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ is_selected: isSelected }),
+        },
+      ))
+
+      if (assetType === "lead_form") {
+        setForms((current) => Object.fromEntries(
+          Object.entries(current).map(([pageId, items]) => [
+            pageId,
+            items.map((item) => item.id === assetId ? { ...item, is_selected: isSelected } : item),
+          ]),
+        ))
+      } else {
+        await loadAll({ silent: true })
+      }
+      setMessage(`${assetType === "ad_account" ? "Ad account" : assetType === "lead_form" ? "Lead form" : "Page"} ${isSelected ? "selected for" : "removed from"} Meta syncing.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update asset selection")
+    } finally {
+      setBusy("")
+    }
+  }
+
+    async function syncNow() {
+    try {
+      setBusy("sync-now")
+      setMessage("")
+      setError("")
+      const body = await readJson(await apiFetch("/meta/sync-now", { method: "POST" }))
+      if (body?.status === "already_queued") {
+        const next = body?.next_sync_available_at
+          ? new Date(body.next_sync_available_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+          : null
+        setMessage(
+          next
+            ? `A sync was already requested recently. The next manual sync is available after ${next}.`
+            : "A sync was already requested recently. Try again later.",
+        )
+      } else {
+        setMessage("Sync queued. Selected Meta assets will be processed shortly.")
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to request Meta sync")
+    } finally {
+      setBusy("")
+    }
+  }
+
+  async function subscribePage(page: MetaPage) {
+    if (!connection || !page.is_selected) return
+    try {
+      setBusy(`subscribe:${page.meta_page_id}`)
+      setMessage("")
+      setError("")
+      await readJson(await apiFetch(
+        `/meta/connections/${connection.id}/pages/${encodeURIComponent(page.meta_page_id)}/subscribe`,
+        { method: "POST" },
+      ))
+      setMessage(`Lead webhook subscription confirmed for ${page.page_name}.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to subscribe Page lead webhooks")
     } finally {
       setBusy("")
     }
@@ -246,7 +327,6 @@ export default function MetaIntegrationPage() {
 
   return (
     <div className="flex min-h-screen" style={{ background: "var(--bg-main)" }}>
-      <Sidebar />
       <main className="min-w-0 flex-1 overflow-x-hidden">
         <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           <div className="mb-7 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
@@ -274,9 +354,14 @@ export default function MetaIntegrationPage() {
                 Open Meta Ads
               </Link>
               {active ? (
-                <Button onClick={discover} disabled={busy === "discover"}>
-                  {busy === "discover" ? "Discovering…" : "Refresh assets"}
-                </Button>
+                <>
+                  <Button variant="secondary" onClick={syncNow} disabled={busy === "sync-now"}>
+                    {busy === "sync-now" ? "Queueing sync…" : "Sync selected assets"}
+                  </Button>
+                  <Button onClick={discover} disabled={busy === "discover"}>
+                    {busy === "discover" ? "Discovering…" : "Refresh assets"}
+                  </Button>
+                </>
               ) : (
                 <Button onClick={connectMeta} disabled={busy === "connect"}>
                   {busy === "connect" ? "Connecting…" : connection ? "Reconnect Meta" : "Connect Meta"}
@@ -286,7 +371,7 @@ export default function MetaIntegrationPage() {
           </div>
 
           {(message || error) && (
-            <div className="mb-6 rounded-xl border px-4 py-3 text-sm leading-6" style={{ borderColor: error ? "rgba(239,68,68,0.20)" : "rgba(34,197,94,0.20)", background: error ? "rgba(239,68,68,0.07)" : "rgba(34,197,94,0.07)", color: error ? "#fca5a5" : "#86efac" }}>
+            <div className="mb-6 rounded-xl border px-4 py-3 text-sm leading-6" style={{ borderColor: error ? "rgba(239,68,68,0.20)" : "rgba(0, 0, 0, 0.94)", background: error ? "rgba(239,68,68,0.07)" : "rgba(133, 193, 133, 0.91)", color: error ? "#000000" : "#000000" }}>
               {error || message}
             </div>
           )}
@@ -375,10 +460,22 @@ export default function MetaIntegrationPage() {
                               <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
                                 {page.page_category || "Meta Page"} · {page.meta_page_id} · Seen {formatDate(page.last_seen_at)}
                               </p>
+                              <label className="mt-3 inline-flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
+                                <input
+                                  type="checkbox"
+                                  checked={page.is_selected}
+                                  disabled={busy.startsWith("selection:")}
+                                  onChange={(event) => void updateAssetSelection("page", page.id, event.target.checked)}
+                                />
+                                Include this Page in lead syncing
+                              </label>
                             </div>
                             <div className="flex flex-wrap gap-2">
                               <Button variant="secondary" onClick={() => void loadForms(page)} disabled={pageBusy}>{pageForms ? "Hide forms" : "View forms"}</Button>
-                              <Button variant="secondary" onClick={() => void syncForms(page)} disabled={!active || pageBusy}>{busy === `sync-forms:${page.meta_page_id}` ? "Queueing…" : "Sync forms"}</Button>
+                              <Button variant="secondary" onClick={() => void syncForms(page)} disabled={!active || !page.is_selected || pageBusy}>{busy === `sync-forms:${page.meta_page_id}` ? "Queueing…" : "Sync forms"}</Button>
+                              <Button variant="secondary" onClick={() => void subscribePage(page)} disabled={!active || !page.is_selected || busy === `subscribe:${page.meta_page_id}`}>
+                                {busy === `subscribe:${page.meta_page_id}` ? "Subscribing…" : "Subscribe lead webhooks"}
+                              </Button>
                             </div>
                           </div>
                           {pageForms && (
@@ -393,9 +490,15 @@ export default function MetaIntegrationPage() {
                                         <p className="text-sm font-semibold">{form.name || "Unnamed form"}</p>
                                         <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>{form.meta_form_id} · {form.status || "unknown"}</p>
                                       </div>
-                                      <span className="rounded-full border px-2.5 py-1 text-[11px] font-semibold" style={{ borderColor: form.is_selected ? "rgba(34,197,94,0.20)" : "var(--border-soft)", background: form.is_selected ? "rgba(34,197,94,0.08)" : "transparent", color: form.is_selected ? "#4ade80" : "var(--text-muted)" }}>
-                                        {form.is_selected ? "Selected" : "Available"}
-                                      </span>
+                                      <label className="inline-flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
+                                        <input
+                                          type="checkbox"
+                                          checked={form.is_selected}
+                                          disabled={!page.is_selected || busy.startsWith("selection:")}
+                                          onChange={(event) => void updateAssetSelection("lead_form", form.id, event.target.checked)}
+                                        />
+                                        Include form in lead syncing
+                                      </label>
                                     </div>
                                   ))}
                                 </div>
@@ -427,6 +530,15 @@ export default function MetaIntegrationPage() {
                           <div className="min-w-0">
                             <p className="break-words text-sm font-semibold">{account.name}</p>
                             <p className="mt-1 break-all text-xs" style={{ color: "var(--text-muted)" }}>act_{account.meta_ad_account_id}</p>
+                            <label className="mt-3 inline-flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
+                              <input
+                                type="checkbox"
+                                checked={account.is_selected}
+                                disabled={busy.startsWith("selection:")}
+                                onChange={(event) => void updateAssetSelection("ad_account", account.id, event.target.checked)}
+                              />
+                              Include in campaign and insights syncing
+                            </label>
                           </div>
                           <span className="rounded-full px-2 py-1 text-[10px] font-semibold" style={{ background: "rgba(59,130,246,0.10)", color: "#93c5fd" }}>{account.currency || "—"}</span>
                         </div>

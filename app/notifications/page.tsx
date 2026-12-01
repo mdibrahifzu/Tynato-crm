@@ -2,7 +2,6 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import Sidebar from '@/app/components/Sidebar'
 import { apiFetch } from '@/app/lib/api'
 
 type NotificationItem = {
@@ -168,7 +167,6 @@ export default function NotificationsPage() {
 
   return (
     <div className="flex h-screen min-w-0 overflow-hidden">
-      <Sidebar />
 
       <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
         <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">

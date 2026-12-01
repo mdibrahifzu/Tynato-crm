@@ -1,19 +1,37 @@
 @import "tailwindcss";
 
+/* Default theme: clean light interface. */
 :root {
-  --bg-sidebar: #0b1220;
-  --bg-main: #0b1220;
-  --bg-card: #111a2a;
-  --bg-surface: #0f1726;
-  --text-primary: #f8fafc;
-  --text-muted: #94a3b8;
-  --text-soft: #64748b;
-  --accent: #3b82f6;
-  --accent-soft: rgba(59, 130, 246, 0.12);
-  --border-soft: rgba(148, 163, 184, 0.14);
+  color-scheme: light;
+  --bg-sidebar: #ffffff;
+  --bg-main: #f5f7fa;
+  --bg-card: #ffffff;
+  --bg-surface: #eef2f6;
+  --text-primary: #172033;
+  --text-muted: #5f6b7a;
+  --text-soft: #8792a2;
+  --accent: #2858a8;
+  --accent-soft: rgba(40, 88, 168, 0.1);
+  --border-soft: #e1e6ed;
+}
+
+/* Cloud is the user-selectable name for the default light theme. */
+[data-theme='cloud'] {
+  color-scheme: light;
+  --bg-sidebar: #ffffff;
+  --bg-main: #f5f7fa;
+  --bg-card: #ffffff;
+  --bg-surface: #eef2f6;
+  --text-primary: #172033;
+  --text-muted: #5f6b7a;
+  --text-soft: #8792a2;
+  --accent: #2858a8;
+  --accent-soft: rgba(40, 88, 168, 0.1);
+  --border-soft: #e1e6ed;
 }
 
 [data-theme='midnight'] {
+  color-scheme: dark;
   --bg-sidebar: #0b1220;
   --bg-main: #0b1220;
   --bg-card: #111a2a;
@@ -26,20 +44,8 @@
   --border-soft: rgba(148, 163, 184, 0.14);
 }
 
-[data-theme='cloud'] {
-  --bg-sidebar: #172033;
-  --bg-main: #f6f8fc;
-  --bg-card: #ffffff;
-  --bg-surface: #eef2f7;
-  --text-primary: #0f172a;
-  --text-muted: #64748b;
-  --text-soft: #94a3b8;
-  --accent: #2563eb;
-  --accent-soft: rgba(37, 99, 235, 0.08);
-  --border-soft: rgba(15, 23, 42, 0.08);
-}
-
 [data-theme='violet'] {
+  color-scheme: dark;
   --bg-sidebar: #171029;
   --bg-main: #0f0a20;
   --bg-card: #1a1233;
@@ -52,21 +58,21 @@
   --border-soft: rgba(196, 181, 253, 0.12);
 }
 
+* {
+  box-sizing: border-box;
+}
+
 html,
 body {
+  min-height: 100%;
   margin: 0;
   padding: 0;
-  min-height: 100vh;
   background: var(--bg-main);
   color: var(--text-primary);
 }
 
 body {
-  transition: background-color .2s ease, color .2s ease;
-}
-
-* {
-  box-sizing: border-box;
+  transition: background-color 160ms ease, color 160ms ease;
 }
 
 button,
@@ -86,16 +92,19 @@ select {
   outline: none;
 }
 
-input:focus,
-textarea:focus,
-select:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 input::placeholder,
 textarea::placeholder {
   color: var(--text-soft);
+  opacity: 1;
 }
 
 table {
@@ -111,13 +120,14 @@ td {
 .crm-card {
   background: var(--bg-card);
   border: 1px solid var(--border-soft);
-  border-radius: 18px;
-  box-shadow: 0 14px 35px rgba(2, 8, 23, 0.14);
+  border-radius: 14px;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.035);
 }
 
 .crm-surface {
   background: var(--bg-surface);
-  border-radius: 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
 }
 
 .crm-text-muted {
@@ -126,15 +136,8 @@ td {
 
 .crm-page {
   min-height: 100vh;
-  background:
-    radial-gradient(circle at 85% 0%, rgba(59, 130, 246, 0.08), transparent 30%),
-    var(--bg-main);
-}
-
-[data-theme='violet'] .crm-page {
-  background:
-    radial-gradient(circle at 85% 0%, rgba(139, 92, 246, 0.12), transparent 32%),
-    var(--bg-main);
+  background: var(--bg-main);
+  color: var(--text-primary);
 }
 
 ::-webkit-scrollbar {
@@ -147,103 +150,12 @@ td {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.25);
+  background: rgba(100, 116, 139, 0.28);
   border-radius: 999px;
 }
 
 @media (max-width: 900px) {
   .crm-card {
-    border-radius: 16px;
+    border-radius: 12px;
   }
-}
-/* =========================================================
-   CLOUD THEME - FINAL READABILITY FIX
-   ========================================================= */
-
-[data-theme='cloud'] main {
-  color: var(--text-primary) !important;
-}
-
-/* Force readable text inside CRM content */
-[data-theme='cloud'] main p,
-[data-theme='cloud'] main span,
-[data-theme='cloud'] main label,
-[data-theme='cloud'] main div,
-[data-theme='cloud'] main h1,
-[data-theme='cloud'] main h2,
-[data-theme='cloud'] main h3,
-[data-theme='cloud'] main h4,
-[data-theme='cloud'] main h5,
-[data-theme='cloud'] main h6,
-[data-theme='cloud'] main td,
-[data-theme='cloud'] main th {
-  color: var(--text-primary);
-}
-
-/* Dark-theme Tailwind text utilities */
-[data-theme='cloud'] main [class*="text-white"] {
-  color: var(--text-primary) !important;
-}
-
-/* Muted text */
-[data-theme='cloud'] main [class*="text-white/50"],
-[data-theme='cloud'] main [class*="text-white/45"],
-[data-theme='cloud'] main [class*="text-white/40"],
-[data-theme='cloud'] main [class*="text-white/35"],
-[data-theme='cloud'] main [class*="text-white/30"] {
-  color: var(--text-muted) !important;
-}
-
-/* Keep action-button text white */
-[data-theme='cloud'] main button.bg-blue-600,
-[data-theme='cloud'] main button.bg-blue-500,
-[data-theme='cloud'] main button[class*="bg-blue-"] {
-  color: #ffffff !important;
-}
-
-/* Cards / secondary panels */
-[data-theme='cloud'] main [class*="bg-black/"],
-[data-theme='cloud'] main [class*="bg-white/"] {
-  background-color: var(--bg-surface) !important;
-}
-
-/* Borders */
-[data-theme='cloud'] main [class*="border-white/"] {
-  border-color: var(--border-soft) !important;
-}
-
-/* Inputs */
-[data-theme='cloud'] main input,
-[data-theme='cloud'] main textarea,
-[data-theme='cloud'] main select {
-  background: #ffffff !important;
-  color: #0f172a !important;
-  border: 1px solid rgba(15, 23, 42, 0.16) !important;
-  box-shadow: none !important;
-}
-
-[data-theme='cloud'] main input::placeholder,
-[data-theme='cloud'] main textarea::placeholder {
-  color: #64748b !important;
-}
-
-[data-theme='cloud'] main input:focus,
-[data-theme='cloud'] main textarea:focus,
-[data-theme='cloud'] main select:focus {
-  border-color: var(--accent) !important;
-  box-shadow: 0 0 0 3px var(--accent-soft) !important;
-}
-
-/* Disabled inputs */
-[data-theme='cloud'] main input:disabled,
-[data-theme='cloud'] main textarea:disabled,
-[data-theme='cloud'] main select:disabled {
-  background: #eef2f7 !important;
-  color: #64748b !important;
-}
-
-/* Visible cards */
-[data-theme='cloud'] main .crm-card,
-[data-theme='cloud'] main section {
-  border-color: var(--border-soft);
 }

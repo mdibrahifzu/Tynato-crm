@@ -1,6 +1,5 @@
 'use client'
 
-import Sidebar from '../components/Sidebar'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
@@ -551,16 +550,26 @@ await loadInvitations()
 
   if (loading) {
     return (
-      <div className="flex min-h-screen">
-        <Sidebar />
-
-        <div className="flex-1 p-10">
-          Loading...
-        </div>
+      <div
+        className="flex min-h-screen"
+        style={{
+          background: 'var(--bg-main)',
+          color: 'var(--text-primary)',
+        }}
+      >
+        <main className="min-w-0 flex-1 p-5 sm:p-7 lg:p-10">
+          <div className="mx-auto max-w-7xl">
+            <div className="mb-8 h-8 w-52 animate-pulse rounded-lg bg-[var(--bg-surface-muted)]" />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="h-32 animate-pulse rounded-2xl bg-[var(--bg-card)]" />
+              <div className="h-32 animate-pulse rounded-2xl bg-[var(--bg-card)]" />
+            </div>
+            <div className="mt-5 h-56 animate-pulse rounded-2xl bg-[var(--bg-card)]" />
+          </div>
+        </main>
       </div>
     )
   }
-
 
   // ======================================================
   // EXISTING ADMIN USERS PAGE
@@ -568,528 +577,458 @@ await loadInvitations()
 
   if (isAdmin) {
     return (
-      <div className="flex min-h-screen">
-        <Sidebar />
+      <div
+        className="flex min-h-screen"
+        style={{
+          background: 'var(--bg-main)',
+          color: 'var(--text-primary)',
+        }}
+      >
 
-        <div className="flex-1 p-10">
-          <h1 className="text-3xl font-bold mb-6">
-            Users Management
-          </h1>
+        <main className="min-w-0 flex-1 p-5 sm:p-7 lg:p-10">
+          <div className="mx-auto max-w-7xl">
+            <header className="mb-7 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <p
+                  className="text-xs font-semibold uppercase tracking-[0.16em]"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  Workspace administration
+                </p>
+                <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
+                  Users Management
+                </h1>
+                <p className="mt-2 text-sm" style={{ color: 'var(--text-muted)' }}>
+                  Review registered users, account roles and access status.
+                </p>
+              </div>
 
+              <div
+                className="inline-flex w-fit items-center gap-2 rounded-xl px-3.5 py-2 text-sm"
+                style={{
+                  background: 'var(--bg-surface)',
+                  border: '1px solid var(--border-soft)',
+                  color: 'var(--text-muted)',
+                }}
+              >
+                <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                  {users.length}
+                </span>
+                Registered users
+              </div>
+            </header>
 
-          <div className="overflow-x-auto rounded-xl">
-            <table
-              className="min-w-full"
+            <section
+              className="overflow-hidden rounded-2xl"
               style={{
-                background:
-                  'var(--bg-card)',
-                color:
-                  'var(--text-primary)',
-                border:
-                  '1px solid rgba(255,255,255,0.1)',
+                background: 'var(--bg-card)',
+                border: '1px solid var(--border-soft)',
               }}
             >
-              <thead>
-                <tr
-                  style={{
-                    background:
-                      'var(--bg-surface)',
-                  }}
-                >
-                  <th className="p-4 text-left">
-                    Name
-                  </th>
+              <div className="border-b px-5 py-4 sm:px-6" style={{ borderColor: 'var(--border-soft)' }}>
+                <h2 className="text-base font-semibold">All users</h2>
+                <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Account information and current access state
+                </p>
+              </div>
 
-                  <th className="p-4 text-left">
-                    Email
-                  </th>
-
-                  <th className="p-4 text-left">
-                    Role
-                  </th>
-
-                  <th className="p-4 text-left">
-                    Status
-                  </th>
-
-                  <th className="p-4 text-left">
-                    Created
-                  </th>
-                </tr>
-              </thead>
-
-
-              <tbody>
-                {users.map((user) => (
-                  <tr
-                    key={user.id}
-                    className="
-                      hover:bg-white/5
-                      transition
-                    "
-                  >
-                    <td className="p-4">
-                      {user.full_name || '-'}
-                    </td>
-
-                    <td className="p-4">
-                      {user.email}
-                    </td>
-
-                    <td className="p-4">
-                      {user.role}
-                    </td>
-
-                    <td className="p-4">
-                      {user.is_active
-                        ? 'Active'
-                        : 'Disabled'}
-                    </td>
-
-                    <td className="p-4">
-                      {new Date(
-                        user.created_at
-                      ).toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+              {users.length === 0 ? (
+                <div className="px-6 py-14 text-center">
+                  <p className="text-sm font-medium">No users found</p>
+                  <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+                    Registered accounts will appear here.
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[720px] text-left text-sm">
+                    <thead style={{ background: 'var(--bg-surface-muted)', color: 'var(--text-muted)' }}>
+                      <tr>
+                        <th className="px-5 py-3.5 font-medium sm:px-6">Name</th>
+                        <th className="px-5 py-3.5 font-medium">Email</th>
+                        <th className="px-5 py-3.5 font-medium">Role</th>
+                        <th className="px-5 py-3.5 font-medium">Status</th>
+                        <th className="px-5 py-3.5 font-medium">Created</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {users.map((user) => (
+                        <tr
+                          key={user.id}
+                          className="border-t transition-colors hover:bg-[var(--bg-surface-muted)]"
+                          style={{ borderColor: 'var(--border-soft)' }}
+                        >
+                          <td className="px-5 py-4 font-medium sm:px-6">
+                            {user.full_name || '-'}
+                          </td>
+                          <td className="px-5 py-4" style={{ color: 'var(--text-muted)' }}>
+                            {user.email}
+                          </td>
+                          <td className="px-5 py-4">
+                            <span
+                              className="inline-flex rounded-full px-2.5 py-1 text-xs font-medium capitalize"
+                              style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                            >
+                              {user.role}
+                            </span>
+                          </td>
+                          <td className="px-5 py-4">
+                            <span
+                              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
+                              style={{
+                                background: user.is_active ? 'var(--success-soft)' : 'var(--danger-soft)',
+                                color: user.is_active ? 'var(--success)' : 'var(--danger)',
+                              }}
+                            >
+                              <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'currentColor' }} />
+                              {user.is_active ? 'Active' : 'Disabled'}
+                            </span>
+                          </td>
+                          <td className="whitespace-nowrap px-5 py-4 text-xs sm:text-sm" style={{ color: 'var(--text-muted)' }}>
+                            {new Date(user.created_at).toLocaleString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
           </div>
-        </div>
+        </main>
       </div>
     )
   }
-
 
   // ======================================================
   // NORMAL USER TEAM PAGE
   // ======================================================
 
   return (
-    <div className="flex min-h-screen">
-      <Sidebar />
+    <div
+      className="flex min-h-screen"
+      style={{
+        background: 'var(--bg-main)',
+        color: 'var(--text-primary)',
+      }}
+    >
 
-      <div className="flex-1 p-10">
-
-        <h1 className="text-3xl font-bold mb-8">
-          Users
-        </h1>
-
-
-        {/* =================================================
-            INVITATIONS
-        ================================================= */}
-
-        <div
-          className="rounded-xl p-6 mb-8"
-          style={{
-            background:
-              'var(--bg-card)',
-            border:
-              '1px solid rgba(255,255,255,0.08)',
-          }}
-        >
-          <h2 className="text-xl font-bold mb-4">
-            Invitations
-          </h2>
-
-
-          {invitations.length === 0 ? (
+      <main className="min-w-0 flex-1 p-5 sm:p-7 lg:p-10">
+        <div className="mx-auto max-w-6xl">
+          <header className="mb-8">
             <p
-              style={{
-                color:
-                  'var(--text-muted)',
-              }}
+              className="text-xs font-semibold uppercase tracking-[0.16em]"
+              style={{ color: 'var(--accent)' }}
             >
-              No pending invitations.
+              Workspace
             </p>
-          ) : (
-            <div className="space-y-4">
-              {invitations.map(
-                (invitation) => (
+            <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
+              Users &amp; Team
+            </h1>
+            <p className="mt-2 max-w-2xl text-sm leading-6" style={{ color: 'var(--text-muted)' }}>
+              Manage team membership, invitations and your available workspace limits.
+            </p>
+          </header>
+
+          {/* INVITATIONS */}
+          <section
+            className="mb-6 rounded-2xl p-5 sm:p-6"
+            style={{
+              background: 'var(--bg-card)',
+              border: '1px solid var(--border-soft)',
+            }}
+          >
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold sm:text-lg">Invitations</h2>
+                <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+                  Invitations received from other teams
+                </p>
+              </div>
+              <span
+                className="rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums"
+                style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+              >
+                {invitations.length}
+              </span>
+            </div>
+
+            {invitations.length === 0 ? (
+              <div
+                className="rounded-xl px-4 py-5 text-sm"
+                style={{ background: 'var(--bg-surface)', color: 'var(--text-muted)' }}
+              >
+                No pending invitations.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {invitations.map((invitation) => (
                   <div
                     key={invitation.id}
-                    className="
-                      p-4
-                      rounded-lg
-                      bg-slate-800
-                    "
+                    className="flex flex-col gap-4 rounded-xl p-4 sm:flex-row sm:items-center sm:justify-between"
+                    style={{
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-soft)',
+                    }}
                   >
-                    <div className="font-semibold">
-                      {invitation.team_name}
+                    <div className="min-w-0">
+                      <h3 className="truncate text-sm font-semibold">{invitation.team_name}</h3>
+                      <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+                        Invitation received
+                      </p>
                     </div>
-
-                    <div
-                      className="
-                        text-sm
-                        mt-1
-                        text-slate-400
-                      "
-                    >
-                      Invitation received
-                    </div>
-
-                    <div className="flex gap-3 mt-4">
+                    <div className="flex shrink-0 flex-wrap gap-2">
                       <button
-                        onClick={() =>
-                          acceptInvitation(
-                            invitation.id
-                          )
-                        }
-                        className="
-                          bg-green-600
-                          hover:bg-green-700
-                          text-white
-                          px-4
-                          py-2
-                          rounded
-                        "
+                        type="button"
+                        onClick={() => acceptInvitation(invitation.id)}
+                        className="crm-button-primary rounded-lg px-4 py-2.5 text-sm font-medium"
                       >
                         Accept
                       </button>
-
                       <button
-                        onClick={() =>
-                          rejectInvitation(
-                            invitation.id
-                          )
-                        }
-                        className="
-                          bg-red-600
-                          hover:bg-red-700
-                          text-white
-                          px-4
-                          py-2
-                          rounded
-                        "
+                        type="button"
+                        onClick={() => rejectInvitation(invitation.id)}
+                        className="crm-button-secondary rounded-lg px-4 py-2.5 text-sm font-medium"
+                        style={{ color: 'var(--danger)' }}
                       >
                         Reject
                       </button>
                     </div>
                   </div>
-                )
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* NO TEAM */}
+          {!team && (
+            <section
+              className="rounded-2xl p-5 sm:p-6"
+              style={{
+                background: 'var(--bg-card)',
+                border: '1px solid var(--border-soft)',
+              }}
+            >
+              <div className="max-w-2xl">
+                <span
+                  className="inline-flex rounded-full px-2.5 py-1 text-xs font-medium"
+                  style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                >
+                  Get started
+                </span>
+                <h2 className="mt-3 text-xl font-semibold">Create your team</h2>
+                <p className="mt-2 text-sm leading-6" style={{ color: 'var(--text-muted)' }}>
+                  Create a team workspace and become its team leader. You can invite members after setup.
+                </p>
+
+                <div className="mt-6 flex max-w-xl flex-col gap-3 sm:flex-row">
+                  <input
+                    type="text"
+                    value={teamName}
+                    onChange={(e) => setTeamName(e.target.value)}
+                    placeholder="Enter a team name"
+                    aria-label="Team name"
+                    className="crm-input min-w-0 flex-1 rounded-xl px-4 py-3 text-sm"
+                    style={{
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-soft)',
+                      color: 'var(--text-primary)',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={createTeam}
+                    disabled={creatingTeam}
+                    className="crm-button-primary inline-flex shrink-0 items-center justify-center rounded-xl px-5 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {creatingTeam ? 'Creating...' : 'Create team'}
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* TEAM */}
+          {team && (
+            <>
+              <section
+                className="mb-6 rounded-2xl p-5 sm:p-6"
+                style={{
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border-soft)',
+                }}
+              >
+                <div className="flex flex-col gap-6 xl:flex-row xl:items-start xl:justify-between">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold uppercase tracking-[0.14em]" style={{ color: 'var(--text-muted)' }}>
+                      Team workspace
+                    </p>
+                    <h2 className="mt-2 break-words text-xl font-semibold sm:text-2xl">
+                      {team.team_name}
+                    </h2>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <span
+                        className="rounded-full px-2.5 py-1 text-xs font-medium capitalize"
+                        style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                      >
+                        {team.team_role}
+                      </span>
+                      <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                        Team role
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:min-w-[420px]">
+                    {/* <div className="rounded-xl p-4" style={{ background: 'var(--bg-surface)' }}> */}
+                      {/* <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Plan</p> */}
+                      {/* <p className="mt-2 truncate text-base font-semibold capitalize">{team.plan}</p> */}
+                    {/* </div> */}
+                    {/* <div className="rounded-xl p-4" style={{ background: 'var(--bg-surface)' }}>
+                      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Searches used</p>
+                      <p className="mt-2 text-base font-semibold tabular-nums">
+                        {team.searches_used}
+                        <span className="ml-1 text-xs font-normal" style={{ color: 'var(--text-muted)' }}>
+                          / {team.search_limit}
+                        </span>
+                      </p>
+                    </div> */}
+                    {/* {team.team_role === 'leader' && (
+                      <div className="col-span-2 rounded-xl p-4 sm:col-span-1" style={{ background: 'var(--bg-surface)' }}>
+                        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Members</p>
+                        <p className="mt-2 text-base font-semibold tabular-nums">
+                          {members.filter(
+                            (m) =>
+                              m.role === 'member' &&
+                              (m.status === 'active' || m.status === 'pending')
+                          ).length}
+                          <span className="ml-1 text-xs font-normal" style={{ color: 'var(--text-muted)' }}>
+                            / {team.member_limit}
+                          </span>
+                        </p>
+                      </div>
+                    )} */}
+                  </div>
+                </div>
+              </section>
+
+              {/* MEMBERS — LEADER ONLY */}
+              {team.team_role === 'leader' && (
+                <section
+                  className="rounded-2xl p-5 sm:p-6"
+                  style={{
+                    background: 'var(--bg-card)',
+                    border: '1px solid var(--border-soft)',
+                  }}
+                >
+                  <div className="mb-5 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+                    <div>
+                      <h2 className="text-base font-semibold sm:text-lg">Team members</h2>
+                      <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+                        Manage the people who have access to this team
+                      </p>
+                    </div>
+                    <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                      {members.length} listed
+                    </span>
+                  </div>
+
+                  {members.length === 0 ? (
+                    <div
+                      className="rounded-xl px-4 py-5 text-sm"
+                      style={{ background: 'var(--bg-surface)', color: 'var(--text-muted)' }}
+                    >
+                      No team members to display yet. Invite someone using the form below.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {members.map((member) => (
+                        <div
+                          key={member.id}
+                          className="flex flex-col gap-3 rounded-xl p-4 sm:flex-row sm:items-center sm:justify-between"
+                          style={{
+                            background: 'var(--bg-surface)',
+                            border: '1px solid var(--border-soft)',
+                          }}
+                        >
+                          <div className="flex min-w-0 items-start gap-3">
+                            <div
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-semibold"
+                              style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                              aria-hidden="true"
+                            >
+                              {(member.full_name || member.member_email || '?').charAt(0).toUpperCase()}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="break-words text-sm font-semibold">
+                                {member.full_name || member.member_email}
+                              </p>
+                              <p className="mt-1 break-all text-sm" style={{ color: 'var(--text-muted)' }}>
+                                {member.member_email}
+                              </p>
+                              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                                <span className="capitalize">{member.role}</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="capitalize">{member.status}</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {member.role === 'member' && (
+                            <button
+                              type="button"
+                              onClick={() => removeMember(member.id)}
+                              className="crm-button-secondary inline-flex w-full shrink-0 items-center justify-center rounded-lg px-4 py-2.5 text-sm font-medium sm:w-auto"
+                              style={{ color: 'var(--danger)' }}
+                            >
+                              Remove member
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* INVITE — LEADER ONLY */}
+                  <div className="mt-7 border-t pt-6" style={{ borderColor: 'var(--border-soft)' }}>
+                    <h3 className="text-sm font-semibold">Invite a team member</h3>
+                    <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+                      Send an invitation using the member's account email address.
+                    </p>
+
+                    <div className="mt-4 flex max-w-xl flex-col gap-3 sm:flex-row">
+                      <input
+                        type="email"
+                        value={memberEmail}
+                        onChange={(e) => setMemberEmail(e.target.value)}
+                        placeholder="member@example.com"
+                        aria-label="Member email address"
+                        className="crm-input min-w-0 flex-1 rounded-xl px-4 py-3 text-sm"
+                        style={{
+                          background: 'var(--bg-surface)',
+                          border: '1px solid var(--border-soft)',
+                          color: 'var(--text-primary)',
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={inviteMember}
+                        disabled={sendingInvite}
+                        className="crm-button-primary inline-flex shrink-0 items-center justify-center rounded-xl px-5 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {sendingInvite ? 'Sending...' : 'Send invitation'}
+                      </button>
+                    </div>
+                    <p className="mt-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+                      Your current plan allows up to {team.member_limit} members.
+                    </p>
+                  </div>
+                </section>
               )}
-            </div>
+            </>
           )}
         </div>
-
-
-        {/* =================================================
-            NO TEAM
-        ================================================= */}
-
-        {!team && (
-          <div
-            className="rounded-xl p-6"
-            style={{
-              background:
-                'var(--bg-card)',
-              border:
-                '1px solid rgba(255,255,255,0.08)',
-            }}
-          >
-            <h2 className="text-xl font-bold mb-3">
-              Create Your Team
-            </h2>
-
-            <p
-              className="mb-6"
-              style={{
-                color:
-                  'var(--text-muted)',
-              }}
-            >
-              Create a team and become the
-              team leader.
-            </p>
-
-
-            <div className="flex gap-3 max-w-xl">
-              <input
-                type="text"
-                value={teamName}
-                onChange={(e) =>
-                  setTeamName(
-                    e.target.value
-                  )
-                }
-                placeholder="Team name"
-                className="
-                  flex-1
-                  border
-                  rounded
-                  px-4
-                  py-3
-                  bg-slate-900
-                "
-              />
-
-              <button
-                onClick={createTeam}
-                disabled={creatingTeam}
-                className="
-                  bg-blue-600
-                  hover:bg-blue-700
-                  disabled:opacity-50
-                  text-white
-                  px-5
-                  py-3
-                  rounded
-                "
-              >
-                {creatingTeam
-                  ? 'Creating...'
-                  : 'Create Team'}
-              </button>
-            </div>
-          </div>
-        )}
-
-
-        {/* =================================================
-            TEAM
-        ================================================= */}
-
-        {team && (
-          <>
-            <div
-              className="
-                rounded-xl
-                p-6
-                mb-8
-              "
-              style={{
-                background:
-                  'var(--bg-card)',
-                border:
-                  '1px solid rgba(255,255,255,0.08)',
-              }}
-            >
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-2xl font-bold">
-                    {team.team_name}
-                  </h2>
-
-                  <p
-                    className="mt-1"
-                    style={{
-                      color:
-                        'var(--text-muted)',
-                    }}
-                  >
-                    Team role:{' '}
-                    <span className="font-semibold">
-                      {team.team_role}
-                    </span>
-                  </p>
-                </div>
-
-                <div className="text-right">
-                  <div>
-                    Plan:{' '}
-                    <strong>
-                      {team.plan}
-                    </strong>
-                  </div>
-
-                  <div>
-                    Searches:{' '}
-                    <strong>
-                      {team.searches_used}
-                    </strong>
-                    /
-                    {team.search_limit}
-                  </div>
-
-                                    {team.team_role === 'leader' && (
-                  <div>
-                    Members:{' '}
-                    <strong>
-                      {members.filter(
-                        (m) =>
-                          m.role ===
-                            'member' &&
-                          (
-                            m.status ===
-                              'active' ||
-                            m.status ===
-                              'pending'
-                          )
-                      ).length}
-                    </strong>
-                    /
-                    {team.member_limit}
-                  </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-
-            {/* =================================================
-                MEMBERS
-            ================================================= */}
-          {team.team_role === 'leader' && (
-            <div
-              className="
-                rounded-xl
-                p-6
-                mb-8
-              "
-              style={{
-                background:
-                  'var(--bg-card)',
-                border:
-                  '1px solid rgba(255,255,255,0.08)',
-              }}
-            >
-              <h2 className="text-xl font-bold mb-6">
-                Team Members
-              </h2>
-
-
-              <div className="space-y-3">
-                {members.map(
-                  (member) => (
-                    <div
-                      key={member.id}
-                      className="
-                        flex
-                        items-center
-                        justify-between
-                        p-4
-                        rounded-lg
-                        bg-slate-800
-                      "
-                    >
-                      <div>
-                        <div className="font-semibold">
-                          {member.full_name ||
-                            member.member_email}
-                        </div>
-
-                        <div
-                          className="
-                            text-sm
-                            text-slate-400
-                            mt-1
-                          "
-                        >
-                          {member.member_email}
-                        </div>
-
-                        <div
-                          className="
-                            text-xs
-                            text-slate-500
-                            mt-1
-                          "
-                        >
-                          {member.role} ·{' '}
-                          {member.status}
-                        </div>
-                      </div>
-
-
-                      {team.team_role ===
-                        'leader' &&
-                        member.role ===
-                          'member' && (
-                          <button
-                            onClick={() =>
-                              removeMember(
-                                member.id
-                              )
-                            }
-                            className="
-                              bg-red-600
-                              hover:bg-red-700
-                              text-white
-                              px-4
-                              py-2
-                              rounded
-                            "
-                          >
-                            Remove
-                          </button>
-                        )}
-                    </div>
-                  )
-                )}
-              </div>
-
-
-              {/* ===============================================
-                  INVITE — LEADER ONLY
-              =============================================== */}
-
-              {team.team_role ===
-                'leader' && (
-                <div className="mt-8">
-                  <h3 className="font-semibold mb-3">
-                    Add Member
-                  </h3>
-
-                  <div className="flex gap-3 max-w-xl">
-                    <input
-                      type="email"
-                      value={memberEmail}
-                      onChange={(e) =>
-                        setMemberEmail(
-                          e.target.value
-                        )
-                      }
-                      placeholder="member@example.com"
-                      className="
-                        flex-1
-                        border
-                        rounded
-                        px-4
-                        py-3
-                        bg-slate-900
-                      "
-                    />
-
-                    <button
-                      onClick={inviteMember}
-                      disabled={sendingInvite}
-                      className="
-                        bg-blue-600
-                        hover:bg-blue-700
-                        disabled:opacity-50
-                        text-white
-                        px-5
-                        py-3
-                        rounded
-                      "
-                    >
-                      {sendingInvite
-                        ? 'Sending...'
-                        : 'Invite'}
-                    </button>
-                  </div>
-
-                  <p
-                    className="
-                      text-sm
-                      mt-3
-                      text-slate-400
-                    "
-                  >
-                    Free plan allows up to{' '}
-                    {team.member_limit}{' '}
-                    members.
-                  </p>
-                </div>
-              )}
-            </div>
-            )}
-          </>
-        )}
-
-      </div>
+      </main>
     </div>
   )
 }

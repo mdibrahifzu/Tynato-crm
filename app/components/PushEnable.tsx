@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiFetch } from '@/app/lib/api'
 
+// Module-level: survives client-side navigation, so the refresh runs once per
+// browser session instead of on every page (the Sidebar remounts per page).
+let pushSyncedThisSession = false
+
 function urlBase64ToUint8Array(base64: string) {
   const padding = '='.repeat((4 - (base64.length % 4)) % 4)
   const raw = atob((base64 + padding).replace(/-/g, '+').replace(/_/g, '/'))
@@ -77,18 +81,25 @@ export default function PushEnable() {
       return
     }
 
-    if (Notification.permission === 'granted') {
-      // Quietly refresh the subscription (handles expired ones).
-      subscribe()
-        .then(() => setState('on'))
-        .catch((err) => {
-          console.error('Push refresh failed:', err)
-          setState('ask')
-        })
+    if (Notification.permission !== 'granted') {
+      setState('ask')
       return
     }
 
-    setState('ask')
+    // Already synced this session: do not repeat the work on every page.
+    if (pushSyncedThisSession) {
+      setState('on')
+      return
+    }
+
+    pushSyncedThisSession = true
+    subscribe()
+      .then(() => setState('on'))
+      .catch((err) => {
+        pushSyncedThisSession = false
+        console.error('Push refresh failed:', err)
+        setState('ask')
+      })
   }, [subscribe])
 
   const enable = async () => {
@@ -102,9 +113,11 @@ export default function PushEnable() {
         return
       }
 
+      pushSyncedThisSession = true
       await subscribe()
       setState('on')
     } catch (err) {
+      pushSyncedThisSession = false
       console.error('Push enable failed:', err)
       setError(err instanceof Error ? err.message : 'Failed to enable push.')
       setState('ask')

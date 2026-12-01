@@ -3,7 +3,6 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { apiFetch } from '@/app/lib/api'
-import Sidebar from '@/app/components/Sidebar'
 
 function Spinner() {
   return (
@@ -81,7 +80,6 @@ function CallbackContent() {
       className="flex min-h-screen"
       style={{ background: 'var(--bg-main)' }}
     >
-      <Sidebar />
 
       <main className="flex min-w-0 flex-1 items-center justify-center px-5 py-10 sm:px-8">
         <section

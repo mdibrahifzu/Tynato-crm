@@ -1,0 +1,90 @@
+/* Audio workspace styles. Scoped to this route. */
+.page {
+  min-height: 100vh;
+  background: var(--bg-main);
+  color: var(--text-primary);
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.statusSuccess {
+  border-color: #b7e4ca;
+  background: #ecfdf3;
+  color: #067647;
+}
+
+.statusProcessing {
+  border-color: #bfd4f7;
+  background: #eff6ff;
+  color: #2458a6;
+}
+
+.statusError {
+  border-color: #f3c2c2;
+  background: #fff1f0;
+  color: #b42318;
+}
+
+.statusPending {
+  border-color: #f2d7a2;
+  background: #fff8e7;
+  color: #8a5700;
+}
+
+/* Keyboard focus remains local to the audio content area. */
+.page button:focus-visible,
+.page a:focus-visible,
+.page summary:focus-visible,
+.page input:focus-visible,
+.page textarea:focus-visible,
+.page select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Keep the optional dark themes readable without changing page logic. */
+:global([data-theme='midnight']) .statusSuccess,
+:global([data-theme='violet']) .statusSuccess {
+  border-color: rgba(52, 211, 153, 0.25);
+  background: rgba(16, 185, 129, 0.12);
+  color: #6ee7b7;
+}
+
+:global([data-theme='midnight']) .statusProcessing,
+:global([data-theme='violet']) .statusProcessing {
+  border-color: rgba(96, 165, 250, 0.25);
+  background: rgba(59, 130, 246, 0.12);
+  color: #93c5fd;
+}
+
+:global([data-theme='midnight']) .statusError,
+:global([data-theme='violet']) .statusError {
+  border-color: rgba(251, 113, 133, 0.25);
+  background: rgba(244, 63, 94, 0.12);
+  color: #fda4af;
+}
+
+:global([data-theme='midnight']) .statusPending,
+:global([data-theme='violet']) .statusPending {
+  border-color: rgba(251, 191, 36, 0.25);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fcd34d;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page * {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
