@@ -1,9 +1,9 @@
 .page {
-  --color-forest: #234b37;
-  --color-forest-dark: #193b2b;
-  --color-green: #2f6a4b;
-  --color-ink: #1d2a22;
-  --color-muted: #68756c;
+  --color-forest: #052265;
+  --color-forest-dark: #1c0755;
+  --color-green: #0e0b50;
+  --color-ink: #1d1e2a;
+  --color-muted: #3137eb;
   --color-line: #dce4dc;
   --color-paper: #f4f6f1;
 
@@ -159,7 +159,7 @@
 }
 
 .label {
-  color: #34463a;
+  color: #373446;
   font-size: 13px;
   font-weight: 600;
 }
@@ -224,7 +224,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #65756a;
+  color: #756da2;
   cursor: pointer;
 }
 
@@ -434,4 +434,51 @@
   .submitButton {
     transition: none;
   }
+}
+.requirements {
+  display: grid;
+  gap: 4px;
+  margin: -8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.requirementPending {
+  color: rgb(124 137 127);
+}
+
+.requirementMet {
+  color: rgb(40 97 62);
+}
+
+.requirementMark {
+  display: inline-block;
+  width: 16px;
+}
+
+.matchText {
+  margin: -12px 0 0;
+  color: rgb(28, 41, 116);
+  font-size: 12px;
+}
+
+.mismatchText {
+  margin: -12px 0 0;
+  color: rgb(163 61 50);
+  font-size: 12px;
+}
+
+.matchHidden {
+  margin: 0;
+}
+
+.passwordInput[aria-invalid='true'] {
+  border-color: rgb(163 61 50);
+}
+
+.submitButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }

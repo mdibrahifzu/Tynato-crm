@@ -3,24 +3,32 @@
 import { useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '../lib/supabase'
+import {
+  FULL_NAME_MAX_LENGTH,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_RULES,
+  failingPasswordRules,
+  normalizeEmail,
+  passwordMeetsPolicy,
+} from '../lib/password-policy'
 import styles from './page.module.css'
+
+const API_URL = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/+$/, '')
 
 type PasswordFieldProps = {
   id: string
   label: string
   value: string
   placeholder: string
-  autoComplete: 'new-password'
   visible: boolean
   disabled: boolean
+  invalid: boolean
+  describedBy?: string
   onChange: (value: string) => void
   onToggleVisibility: () => void
 }
 
-type FormMessage = {
-  type: 'error' | 'success'
-  text: string
-} | null
+type FormMessage = { type: 'error' | 'success'; text: string } | null
 
 function PasswordVisibilityIcon({ visible }: { visible: boolean }) {
   return visible ? (
@@ -43,9 +51,10 @@ function PasswordField({
   label,
   value,
   placeholder,
-  autoComplete,
   visible,
   disabled,
+  invalid,
+  describedBy,
   onChange,
   onToggleVisibility,
 }: PasswordFieldProps) {
@@ -58,14 +67,18 @@ function PasswordField({
       <div className={styles.passwordInputWrap}>
         <input
           id={id}
+          name={id}
           className={`${styles.input} ${styles.passwordInput}`}
           type={visible ? 'text' : 'password'}
           value={value}
           placeholder={placeholder}
-          autoComplete={autoComplete}
+          autoComplete="new-password"
           onChange={(event) => onChange(event.target.value)}
+          maxLength={PASSWORD_MAX_LENGTH}
           required
           disabled={disabled}
+          aria-invalid={invalid}
+          aria-describedby={describedBy}
         />
 
         <button
@@ -96,26 +109,47 @@ export default function RegisterPage() {
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<FormMessage>(null)
 
+  // Recomputed on every keystroke.
+  const cleanName = fullName.trim()
+  const nameValid = cleanName.length > 0 && cleanName.length <= FULL_NAME_MAX_LENGTH
+  const emailValid = normalizeEmail(email) !== null
+  const passwordOk = passwordMeetsPolicy(password)
+  const confirmTyped = confirmPassword.length > 0
+  const confirmMatch = confirmTyped && confirmPassword === password
+  const confirmMismatch = confirmTyped && !confirmMatch
+
+  const canSubmit = !loading && nameValid && emailValid && passwordOk && confirmMatch
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-
-    const cleanFullName = fullName.trim()
-    const cleanEmail = email.trim().toLowerCase()
+    if (loading) return
 
     setMessage(null)
 
-    if (!cleanFullName || !cleanEmail || !password || !confirmPassword) {
+    // Submit can fire from the keyboard even when the button is disabled, so every check runs again.
+    const cleanEmail = normalizeEmail(email)
+
+    if (!cleanName || !cleanEmail || !password || !confirmPassword) {
       setMessage({ type: 'error', text: 'Please complete all fields.' })
       return
     }
 
-    if (cleanFullName.length > 120) {
-      setMessage({ type: 'error', text: 'Full name must be 120 characters or fewer.' })
+    if (cleanName.length > FULL_NAME_MAX_LENGTH) {
+      setMessage({ type: 'error', text: `Full name must be ${FULL_NAME_MAX_LENGTH} characters or fewer.` })
       return
     }
 
-    if (password.length < 6) {
-      setMessage({ type: 'error', text: 'Password must contain at least 6 characters.' })
+    if (!cleanEmail) {
+      setMessage({ type: 'error', text: 'Enter a valid email address.' })
+      return
+    }
+
+    const missing = failingPasswordRules(password)
+    if (missing.length > 0) {
+      setMessage({
+        type: 'error',
+        text: `Password must include: ${missing.map((rule) => rule.label.toLowerCase()).join(', ')}.`,
+      })
       return
     }
 
@@ -124,43 +158,49 @@ export default function RegisterPage() {
       return
     }
 
+    if (!API_URL) {
+      setMessage({ type: 'error', text: 'Registration is not configured. Please contact support.' })
+      return
+    }
+
     setLoading(true)
 
     try {
-      const { data, error } = await supabase.auth.signUp({
-        email: cleanEmail,
-        password,
-        options: {
-          data: { full_name: cleanFullName },
-        },
+      // The backend validates the rules again and creates the account. The password is never logged.
+      const response = await fetch(`${API_URL}/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ full_name: cleanName, email: cleanEmail, password }),
       })
+
+      if (!response.ok) {
+        const body = await response.json().catch(() => null)
+        const detail = body?.detail
+        const text =
+          typeof detail === 'string'
+            ? detail
+            : typeof detail?.message === 'string'
+              ? detail.message
+              : 'Registration failed. Please try again.'
+        setMessage({ type: 'error', text })
+        return
+      }
+
+      // Account exists and is confirmed. Sign in with the normal login path.
+      const { error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password })
 
       if (error) {
-        console.error('Supabase registration error:', error)
-        setMessage({ type: 'error', text: error.message || 'Registration failed. Please try again.' })
+        setMessage({
+          type: 'success',
+          text: 'Your account has been created. Sign in to continue.',
+        })
         return
       }
 
-      if (!data.user) {
-        setMessage({ type: 'error', text: 'Registration could not be completed. Please try again.' })
-        return
-      }
-
-      if (data.session) {
-        router.push('/dashboard')
-        return
-      }
-
-      setMessage({
-        type: 'success',
-        text: 'Your account has been created. Check your email to verify your address, then sign in.',
-      })
+      router.replace('/dashboard')
     } catch (error) {
-      console.error('Registration exception:', error)
-      setMessage({
-        type: 'error',
-        text: error instanceof Error ? error.message : 'Registration failed. Please try again.',
-      })
+      console.error('Registration request failed:', error instanceof Error ? error.name : 'unknown')
+      setMessage({ type: 'error', text: 'Registration failed. Please try again.' })
     } finally {
       setLoading(false)
     }
@@ -201,13 +241,14 @@ export default function RegisterPage() {
               </label>
               <input
                 id="register-full-name"
+                name="fullName"
                 className={styles.input}
                 type="text"
                 value={fullName}
                 placeholder="Enter your full name"
                 onChange={(event) => setFullName(event.target.value)}
                 autoComplete="name"
-                maxLength={120}
+                maxLength={FULL_NAME_MAX_LENGTH}
                 required
                 disabled={loading}
               />
@@ -219,14 +260,18 @@ export default function RegisterPage() {
               </label>
               <input
                 id="register-email"
+                name="email"
                 className={styles.input}
                 type="email"
                 value={email}
                 placeholder="name@company.com"
                 onChange={(event) => setEmail(event.target.value)}
                 autoComplete="email"
+                autoCapitalize="none"
+                spellCheck={false}
                 required
                 disabled={loading}
+                aria-invalid={email.length > 0 && !emailValid}
               />
             </div>
 
@@ -235,25 +280,50 @@ export default function RegisterPage() {
               label="Password"
               value={password}
               placeholder="Create a password"
-              autoComplete="new-password"
               visible={showPassword}
               disabled={loading}
+              invalid={password.length > 0 && !passwordOk}
+              describedBy="password-requirements"
               onChange={setPassword}
               onToggleVisibility={() => setShowPassword((current) => !current)}
             />
-            <p className={styles.fieldHint}>Use at least 6 characters.</p>
+
+            <ul id="password-requirements" className={styles.requirements} aria-label="Password requirements">
+              {PASSWORD_RULES.map((rule) => {
+                const met = rule.test(password)
+                return (
+                  <li key={rule.key} className={met ? styles.requirementMet : styles.requirementPending}>
+                    <span className={styles.requirementMark} aria-hidden="true">
+                      {met ? '✓' : '○'}
+                    </span>
+                    {rule.label}
+                  </li>
+                )
+              })}
+            </ul>
 
             <PasswordField
               id="register-confirm-password"
               label="Confirm password"
               value={confirmPassword}
               placeholder="Enter your password again"
-              autoComplete="new-password"
               visible={showConfirmPassword}
               disabled={loading}
+              invalid={confirmMismatch}
+              describedBy="password-match"
               onChange={setConfirmPassword}
               onToggleVisibility={() => setShowConfirmPassword((current) => !current)}
             />
+
+            <p
+              id="password-match"
+              className={
+                confirmMismatch ? styles.mismatchText : confirmMatch ? styles.matchText : styles.matchHidden
+              }
+              aria-live="polite"
+            >
+              {confirmMismatch ? 'The passwords do not match.' : confirmMatch ? 'Passwords match.' : ''}
+            </p>
 
             {message && (
               <p
@@ -264,7 +334,7 @@ export default function RegisterPage() {
               </p>
             )}
 
-            <button className={styles.submitButton} type="submit" disabled={loading}>
+            <button className={styles.submitButton} type="submit" disabled={!canSubmit}>
               {loading ? 'Creating account…' : 'Create account'}
             </button>
           </form>
