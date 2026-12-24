@@ -172,14 +172,6 @@ export default function InvoiceHistory() {
                 >
                   {busy ? 'Preparing…' : 'Download'}
                 </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void share(row)}
-                  className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
-                >
-                  Share
-                </button>
               </div>
             </li>
           )
