@@ -61,14 +61,19 @@ const MAX_FILE_SIZE = 25 * 1024 * 1024
 
 const ACCEPTED_TYPES = new Set([
   'audio/mpeg',
+  'audio/mp3',
   'audio/wav',
   'audio/x-wav',
   'audio/mp4',
   'audio/x-m4a',
   'audio/aac',
+  'audio/x-aac',
+  'audio/aacp',
   'audio/ogg',
   'audio/flac',
+  'audio/x-flac',
   'audio/webm',
+  'application/octet-stream',
 ])
 
 const ACCEPTED_EXTENSIONS = /\.(mp3|wav|m4a|aac|ogg|flac|webm)$/i
