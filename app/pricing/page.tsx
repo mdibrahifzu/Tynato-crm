@@ -20,6 +20,7 @@ const plans = [
     name: "Free",
     description: "Try Tynato with the basics and see how it fits your workflow.",
     features: ["Lead connections", "1 AI analysis", "2 invoices per month"],
+    featured: false,
   },
   {
     key: "starter",
@@ -27,6 +28,7 @@ const plans = [
     name: "Starter",
     description: "For small teams getting organised with leads, follow-ups and invoicing.",
     features: ["Up to 2 users", "4 AI searches per month", "Lead management", "Invoice generation", "12 invoices per month"],
+    featured: false,
   },
   {
     key: "pro",
@@ -42,6 +44,7 @@ const plans = [
     name: "Enterprise",
     description: "Tailored for larger organisations with custom needs and unlimited users.",
     features: ["Unlimited users", "Customisable features", "Custom AI analysis volume", "Unlimited invoices", "Tailored onboarding"],
+    featured: false,
   },
 ] as const;
 
