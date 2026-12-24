@@ -24,8 +24,6 @@ type NotificationState = {
   countError: boolean
   items: NotificationItem[]
   itemsLoading: boolean
-  latest: NotificationItem | null
-  latestSeq: number
 }
 
 const INITIAL_STATE: NotificationState = {
@@ -33,11 +31,10 @@ const INITIAL_STATE: NotificationState = {
   countError: false,
   items: [],
   itemsLoading: false,
-  latest: null,
-  latestSeq: 0,
 }
 
 const CHANNEL_PREFIX = 'notifications:'
+const SIGNAL_DEBOUNCE_MS = 500
 
 /* =========================================================
    STORE
@@ -59,6 +56,7 @@ let listLoaded = false
 let listDirty = true
 let listInflight: Promise<void> | null = null
 let countSeq = 0
+let countTimer: ReturnType<typeof setTimeout> | null = null
 let authHooked = false
 const pendingReads = new Set<string>()
 
@@ -99,6 +97,15 @@ function refreshUnread(): Promise<void> {
       if (gen === generation && seq === countSeq) setState({ countError: true })
     }
   })()
+}
+
+/** Coalesces a burst of database signals into one count request. */
+function scheduleRefresh(gen: number) {
+  if (countTimer) clearTimeout(countTimer)
+  countTimer = setTimeout(() => {
+    countTimer = null
+    if (gen === generation) void refreshUnread()
+  }, SIGNAL_DEBOUNCE_MS)
 }
 
 /* =========================================================
@@ -225,20 +232,12 @@ async function openChannel(gen: number): Promise<void> {
   void refreshUnread()
 
   const next = supabase.channel(freshTopic(userId))
-  const onSignal = () => {
-    if (gen === generation) void refreshUnread()
-  }
 
-  // Listeners first, subscribe last. The first signal for a user is an INSERT.
+  // One listener covers INSERT and UPDATE for this user's signal row.
   next.on(
     'postgres_changes',
-    { event: 'INSERT', schema: 'public', table: 'notification_signals', filter: `user_id=eq.${userId}` },
-    onSignal,
-  )
-  next.on(
-    'postgres_changes',
-    { event: 'UPDATE', schema: 'public', table: 'notification_signals', filter: `user_id=eq.${userId}` },
-    onSignal,
+    { event: '*', schema: 'public', table: 'notification_signals', filter: `user_id=eq.${userId}` },
+    () => scheduleRefresh(gen),
   )
 
   next.subscribe((status, err) => {
@@ -268,6 +267,10 @@ function start() {
 
 function stop() {
   generation += 1
+  if (countTimer) {
+    clearTimeout(countTimer)
+    countTimer = null
+  }
   enqueue(removeNotificationChannels)
 
   currentUserId = null
@@ -327,8 +330,6 @@ export function useNotifications() {
     countError: snapshot.countError,
     items: snapshot.items,
     itemsLoading: snapshot.itemsLoading,
-    latest: snapshot.latest,
-    latestSeq: snapshot.latestSeq,
     loadItems,
     markRead,
     markAllRead,

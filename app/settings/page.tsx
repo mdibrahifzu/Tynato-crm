@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react'
 import { supabase } from '@/app/lib/supabase'
 import { apiFetch } from '@/app/lib/api'
 import WebPushSettings from '@/app/components/WebPushSettings'
+import { invalidateBusinessSettings, loadBusinessSettings as fetchBusinessSettings } from '@/app/lib/business-settings'
+import EvaluationEmailSettings from './EvaluationEmailSettings'
 
 type BusinessSettings = {
   id: string | null
@@ -22,7 +24,7 @@ type BusinessSettings = {
   updated_at: string | null
 }
 
-const inputClass = 'crm-input w-full text-sm disabled:cursor-not-allowed disabled:opacity-60'
+const inputClass = 'crm-input w-full rounded-xl border border-[var(--border-soft)] bg-[var(--bg-surface)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20 placeholder:text-[var(--text-soft)] disabled:cursor-not-allowed disabled:bg-[var(--bg-surface-muted)] disabled:opacity-70'
 
 export default function SettingsPage() {
   const [email, setEmail] = useState('')
@@ -52,63 +54,87 @@ export default function SettingsPage() {
   const [facebookBusy, setFacebookBusy] = useState(false)
   const [identityError, setIdentityError] = useState('')
   const [identitySuccess, setIdentitySuccess] = useState('')
-
   useEffect(() => {
     let mounted = true
 
     async function loadProfile() {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-
-      if (!mounted || !user) return
-
-      setEmail(user.email || '')
-
       try {
-        // Read the canonical CRM profile through the authenticated backend.
-        // This does not depend on browser-side profiles-table RLS policies.
-        const response = await apiFetch('/profile/me')
-        const profile = await response.json().catch(() => null)
-        if (!response.ok) {
-          throw new Error(profile?.detail || 'Unable to load your CRM profile name.')
+        const {
+          data: { user },
+          error: userError,
+        } = await supabase.auth.getUser()
+
+        if (userError) throw userError
+        if (!mounted || !user) return
+
+        setEmail(user.email || '')
+
+        const metadataName = user.user_metadata?.full_name
+        const fallbackName = typeof metadataName === 'string'
+          ? metadataName.trim()
+          : ''
+
+        try {
+          // The authenticated backend profile is canonical; auth metadata is fallback only.
+          const response = await apiFetch('/profile/me')
+          const profile = await response.json().catch(() => null)
+
+          if (!response.ok) {
+            throw new Error(profile?.detail || 'Unable to load your CRM profile name.')
+          }
+
+          const profileName =
+            typeof profile?.full_name === 'string'
+              ? profile.full_name.trim()
+              : ''
+          const initialName = profileName || fallbackName
+
+          if (mounted) {
+            setFullName(initialName)
+            setSavedFullName(initialName)
+          }
+        } catch (error) {
+          if (mounted) {
+            setFullName(fallbackName)
+            setSavedFullName(fallbackName)
+            setProfileError(
+              error instanceof Error
+                ? error.message
+                : 'Unable to load your CRM profile name.'
+            )
+          }
         }
 
-        const profileName = typeof profile?.full_name === 'string' ? profile.full_name.trim() : ''
-        const metadataName = user.user_metadata?.full_name
-        const fallbackName = typeof metadataName === 'string' ? metadataName.trim() : ''
-        const initialName = profileName || fallbackName
-        if (mounted) {
-          setFullName(initialName)
-          setSavedFullName(initialName)
+        try {
+          const {
+            data: identityData,
+            error: identityLoadError,
+          } = await supabase.auth.getUserIdentities()
+
+          if (identityLoadError) throw identityLoadError
+
+          if (mounted) {
+            const identities = identityData?.identities || []
+            setFacebookLinked(
+              identities.some((identity) => identity.provider === 'facebook')
+            )
+            setFacebookIdentityCount(identities.length)
+          }
+        } catch {
+          // Profile/settings remain usable if identity status cannot be loaded.
         }
       } catch (error) {
-        const metadataName = user.user_metadata?.full_name
-        const fallbackName = typeof metadataName === 'string' ? metadataName.trim() : ''
         if (mounted) {
-          setFullName(fallbackName)
-          setSavedFullName(fallbackName)
-          setProfileError(error instanceof Error ? error.message : 'Unable to load your CRM profile name.')
+          setProfileError(
+            error instanceof Error
+              ? error.message
+              : 'Unable to load your account information.'
+          )
         }
-      }
-
-      const {
-        data: identityData,
-        error: identityLoadError,
-      } = await supabase.auth.getUserIdentities()
-
-      if (mounted && !identityLoadError) {
-        const identities = identityData?.identities || []
-        const hasFacebook = identities.some(
-          (identity) => identity.provider === 'facebook'
-        )
-
-        setFacebookLinked(hasFacebook)
-        setFacebookIdentityCount(identities.length)
       }
     }
 
-    loadProfile()
+    void loadProfile()
 
     return () => {
       mounted = false
@@ -174,14 +200,7 @@ export default function SettingsPage() {
       setBusinessError('')
 
       try {
-        const response = await apiFetch('/business-settings')
-        const data = await response.json().catch(() => null)
-
-        if (!response.ok) {
-          throw new Error(
-            data?.detail || 'Unable to load business settings.'
-          )
-        }
+        const data = await fetchBusinessSettings()
 
         if (!mounted) return
 
@@ -212,8 +231,13 @@ export default function SettingsPage() {
   }, [])
 
   function setTheme(theme: string) {
-    localStorage.setItem('theme', theme)
     document.documentElement.setAttribute('data-theme', theme)
+
+    try {
+      localStorage.setItem('theme', theme)
+    } catch {
+      // Apply the theme for this session even if browser storage is unavailable.
+    }
   }
 
   async function saveBusinessSettings() {
@@ -251,6 +275,7 @@ export default function SettingsPage() {
       setBusinessEmail(data?.business_email || '')
       setTermsAndConditions(data?.terms_and_conditions || '')
       setBusinessSuccess('Business details saved successfully.')
+      invalidateBusinessSettings()
     } catch (error) {
       setBusinessError(
         error instanceof Error
@@ -302,6 +327,7 @@ export default function SettingsPage() {
           : current
       )
       setBusinessSuccess('Business logo updated successfully.')
+      invalidateBusinessSettings()
     } catch (error) {
       setBusinessError(
         error instanceof Error ? error.message : 'Logo upload failed.'
@@ -333,6 +359,7 @@ export default function SettingsPage() {
         current ? { ...current, logo_url: null } : current
       )
       setBusinessSuccess('Business logo removed.')
+      invalidateBusinessSettings()
     } catch (error) {
       setBusinessError(
         error instanceof Error ? error.message : 'Unable to remove logo.'
@@ -349,27 +376,29 @@ export default function SettingsPage() {
     setIdentityError('')
     setIdentitySuccess('')
 
-    const { data, error } =
-      await supabase.auth.linkIdentity({
+    try {
+      const { data, error } = await supabase.auth.linkIdentity({
         provider: 'facebook',
         options: {
-          redirectTo:
-            `${window.location.origin}/auth/callback?mode=link`,
+          redirectTo: `${window.location.origin}/auth/callback?mode=link`,
         },
       })
 
-    if (error) {
-      setIdentityError(error.message)
+      if (error) throw error
+
+      if (data?.url) {
+        window.location.assign(data.url)
+        return
+      }
+
+      setIdentityError('Facebook linking did not return an authorization URL.')
+    } catch (error) {
+      setIdentityError(
+        error instanceof Error ? error.message : 'Unable to link Facebook.'
+      )
+    } finally {
       setFacebookBusy(false)
-      return
     }
-
-    if (data?.url) {
-      window.location.assign(data.url)
-      return
-    }
-
-    setFacebookBusy(false)
   }
 
   async function unlinkFacebook() {
@@ -444,7 +473,9 @@ export default function SettingsPage() {
 
       <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10">
         <div className="mx-auto max-w-6xl space-y-6">
-          <div className="mb-8">
+          <div className="mb-8 rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] p-5 sm:p-6">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+              <div>
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--accent)]">
               Workspace preferences
             </p>
@@ -454,9 +485,28 @@ export default function SettingsPage() {
             <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--text-muted)]">
               Manage your profile, connected services, notification preferences and invoice defaults from one place.
             </p>
+              </div>
+              <span className="inline-flex w-fit items-center gap-2 rounded-full border border-[var(--success)]/25 bg-[var(--success-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--success)]">
+                <span className="h-2 w-2 rounded-full bg-[var(--success)]" />
+                Settings workspace
+              </span>
+            </div>
+            <nav aria-label="Settings sections" className="mt-5 flex flex-wrap gap-2">
+              {/* {[
+                ['#account-settings', 'Account'],
+                ['#integrations-settings', 'Integrations'],
+                ['#business-settings', 'Business & invoices'],
+                ['#identity-settings', 'Security'],
+                ['#appearance-settings', 'Appearance'],
+              ].map(([href, label]) => (
+                <a key={href} href={href} className="rounded-lg border border-[var(--border-soft)] bg-[var(--bg-surface-muted)] px-3 py-2 text-xs font-semibold text-[var(--text-muted)] transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]">
+                  {label} <span aria-hidden="true" className="ml-1 text-[var(--text-soft)]">↓</span>
+                </a>
+              ))} */}
+            </nav>
           </div>
 
-          <section className="crm-card rounded-2xl p-5 sm:p-6 lg:p-7">
+          <section id="account-settings" className="crm-card scroll-mt-24 rounded-2xl p-5 sm:p-6 lg:p-7">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="text-lg font-semibold">Account</h2>
@@ -506,7 +556,7 @@ export default function SettingsPage() {
                     disabled={savingProfile || editingProfileName}
                     aria-label="Edit full name"
                     title="Edit full name"
-                    className="crm-button-secondary h-11 w-11 shrink-0 !p-0 text-lg disabled:cursor-default disabled:opacity-50"
+                    className="crm-button-secondary inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[var(--border-soft)] bg-[var(--bg-surface)] text-lg transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:cursor-default disabled:opacity-50"
                   >
                     ✎
                   </button>
@@ -535,7 +585,7 @@ export default function SettingsPage() {
                   type="button"
                   onClick={() => void saveProfileName()}
                   disabled={savingProfile || !fullName.trim() || fullName.trim().length > 120}
-                  className="crm-button-primary rounded-xl px-5 py-3 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+                  className="crm-button-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold shadow-sm transition hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
                 >
                   {savingProfile ? 'Saving Name…' : 'Save Name'}
                 </button>}
@@ -543,7 +593,7 @@ export default function SettingsPage() {
                   type="button"
                   onClick={() => { setFullName(savedFullName); setEditingProfileName(false); setProfileError(''); setProfileSuccess('') }}
                   disabled={savingProfile}
-                  className="crm-button-secondary px-4 py-3 text-sm"
+                  className="crm-button-secondary inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--border-soft)] bg-[var(--bg-surface)] px-4 py-3 text-sm font-semibold transition hover:bg-[var(--bg-surface-muted)]"
                 >Cancel</button>
                 </div>
               )}
@@ -569,7 +619,7 @@ export default function SettingsPage() {
 
             <Link
               href="/integrations"
-              className="group flex items-center gap-4 rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-5 transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]"
+              className="group flex items-center gap-4 rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-5 transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/30"
             >
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-xl font-semibold text-[var(--accent)]">
                 ↗
@@ -597,6 +647,7 @@ export default function SettingsPage() {
           </section>
 
           <WebPushSettings />
+          {business?.workspace_type === 'team' && business.can_edit && <EvaluationEmailSettings />}
 
           <section className="crm-card rounded-2xl p-5 sm:p-6 lg:p-7">
             <div className="flex flex-col gap-4 border-b border-[var(--border-soft)] pb-5 sm:flex-row sm:items-start sm:justify-between">
@@ -640,21 +691,68 @@ export default function SettingsPage() {
             )}
 
             {loadingBusiness ? (
-              <div className="mt-6 space-y-4">
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="h-12 animate-pulse rounded-xl bg-[var(--bg-surface-muted)]" />
-                  <div className="h-12 animate-pulse rounded-xl bg-[var(--bg-surface-muted)]" />
+              <div role="status" aria-live="polite" className="mt-6 rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface-muted)] p-5">
+                <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-[var(--text-muted)]">
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--accent)] border-r-transparent" />
+                  Loading business profile…
                 </div>
-                <div className="h-28 animate-pulse rounded-xl bg-[var(--bg-surface-muted)]" />
+                <div className="space-y-3">
+
+                  <div className="h-11 animate-pulse rounded-xl bg-[var(--bg-surface)]" />
+                  <div className="h-11 animate-pulse rounded-xl bg-[var(--bg-surface)]" />
+                  <div className="h-11 animate-pulse rounded-xl bg-[var(--bg-surface)]" />
+                  <div className="h-28 animate-pulse rounded-xl bg-[var(--bg-surface)]" />
+                </div>
+              </div>
+            ) : !business ? (
+              <div className="mt-6 rounded-2xl border border-dashed border-[var(--border-soft)] bg-[var(--bg-surface-muted)] p-6 text-center sm:p-8">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent-soft)] text-xl text-[var(--accent)]">▤</div>
+                <h3 className="mt-4 text-base font-semibold">Business profile unavailable</h3>
+                <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-[var(--text-muted)]">
+                  The business details could not be loaded. Retry to fetch your workspace profile before editing invoice defaults.
+                </p>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setLoadingBusiness(true)
+                    setBusinessError('')
+                    try {
+                      const data = await fetchBusinessSettings()
+                      setBusiness(data)
+                      setBusinessName(data?.business_name || '')
+                      setBusinessAddress(data?.business_address || '')
+                      setBusinessPhone(data?.business_phone || '')
+                      setBusinessEmail(data?.business_email || '')
+                      setTermsAndConditions(data?.terms_and_conditions || '')
+                      if (!data) setBusinessError('No business profile was returned for this workspace.')
+                    } catch (error) {
+                      setBusinessError(error instanceof Error ? error.message : 'Unable to reload business settings.')
+                    } finally {
+                      setLoadingBusiness(false)
+                    }
+                  }}
+                  disabled={loadingBusiness}
+                  className="crm-button-primary mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold transition hover:-translate-y-0.5 disabled:opacity-50"
+                >
+                  {loadingBusiness ? 'Loading…' : 'Retry loading business details ↻'}
+                </button>
               </div>
             ) : (
               <>
+                <div className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-[var(--success)]/20 bg-[var(--success-soft)] px-4 py-3">
+                  <div className="flex items-center gap-2 text-sm font-medium text-[var(--success)]">
+                    <span className="h-2 w-2 rounded-full bg-[var(--success)]" />
+                    Business profile loaded
+                  </div>
+                  <span className="text-xs text-[var(--text-muted)]">{business.can_edit ? 'Editing enabled' : 'Read-only access'}</span>
+                </div>
                 <div className="mt-6 grid gap-5 sm:grid-cols-2">
                   <div>
-                    <label className="mb-2 block text-sm text-[var(--text-muted)]">
+                    <label htmlFor="business-name" className="mb-2 block text-sm font-medium text-[var(--text-muted)]">
                       Business Name
                     </label>
                     <input
+                    id="business-name"
                       value={businessName}
                       onChange={(e) => setBusinessName(e.target.value)}
                       disabled={!business?.can_edit || savingBusiness}
@@ -665,10 +763,11 @@ export default function SettingsPage() {
                   </div>
 
                   <div>
-                    <label className="mb-2 block text-sm text-[var(--text-muted)]">
+                    <label htmlFor="business-phone" className="mb-2 block text-sm font-medium text-[var(--text-muted)]">
                       Business Phone
                     </label>
                     <input
+                    id="business-phone"
                       value={businessPhone}
                       onChange={(e) => setBusinessPhone(e.target.value)}
                       disabled={!business?.can_edit || savingBusiness}
@@ -679,10 +778,11 @@ export default function SettingsPage() {
                   </div>
 
                   <div>
-                    <label className="mb-2 block text-sm text-[var(--text-muted)]">
+                    <label htmlFor="business-email" className="mb-2 block text-sm font-medium text-[var(--text-muted)]">
                       Business Email
                     </label>
                     <input
+                    id="business-email"
                       type="email"
                       value={businessEmail}
                       onChange={(e) => setBusinessEmail(e.target.value)}
@@ -707,10 +807,11 @@ export default function SettingsPage() {
                 </div>
 
                 <div className="mt-5">
-                  <label className="mb-2 block text-sm text-[var(--text-muted)]">
-                    Business Address
-                  </label>
+                  <label htmlFor="business-address" className="mb-2 block text-sm font-medium text-[var(--text-muted)]">
+                      Business Address
+                    </label>
                   <textarea
+                    id="business-address"
                     rows={4}
                     value={businessAddress}
                     onChange={(e) => setBusinessAddress(e.target.value)}
@@ -721,11 +822,12 @@ export default function SettingsPage() {
                   />
                 </div>
                 <div className="mt-5">
-                    <label className="mb-2 block text-sm text-[var(--text-muted)]">
+                    <label htmlFor="invoice-terms" className="mb-2 block text-sm font-medium text-[var(--text-muted)]">
                       Invoice Terms & Conditions
                     </label>
 
                     <textarea
+                    id="invoice-terms"
                       rows={7}
                       value={termsAndConditions}
                       onChange={(e) => setTermsAndConditions(e.target.value)}
@@ -764,7 +866,7 @@ export default function SettingsPage() {
 
                       {business?.can_edit && (
                         <div className="mt-4 flex flex-wrap gap-2">
-                          <label className="inline-flex cursor-pointer items-center rounded-lg border border-[var(--border-soft)] px-4 py-2.5 text-sm font-medium transition hover:bg-[var(--bg-surface-muted)] has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
+                          <label className="inline-flex min-h-10 cursor-pointer items-center justify-center rounded-xl border border-[var(--accent-border)] bg-[var(--bg-surface)] px-4 py-2.5 text-sm font-semibold text-[var(--accent)] transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
                             {uploadingLogo ? 'Uploading…' : 'Choose Logo'}
                             <input
                               type="file"
@@ -784,7 +886,7 @@ export default function SettingsPage() {
                               type="button"
                               onClick={removeLogo}
                               disabled={uploadingLogo}
-                              className="rounded-lg border border-[var(--danger)]/30 px-4 py-2.5 text-sm font-medium text-[var(--danger)] transition hover:bg-[var(--danger-soft)] disabled:opacity-50"
+                              className="inline-flex min-h-10 items-center justify-center rounded-xl border border-[var(--danger)]/30 bg-[var(--bg-surface)] px-4 py-2.5 text-sm font-semibold text-[var(--danger)] transition hover:bg-[var(--danger-soft)] disabled:opacity-50"
                             >
                               Remove Logo
                             </button>
@@ -811,9 +913,9 @@ export default function SettingsPage() {
                       type="button"
                       onClick={saveBusinessSettings}
                       disabled={savingBusiness || uploadingLogo}
-                      className="crm-button-primary rounded-xl px-5 py-3 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+                      className="crm-button-primary inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold shadow-sm transition hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
                     >
-                      {savingBusiness ? 'Saving…' : 'Save Business Details'}
+                      {savingBusiness ? 'Saving business details…' : 'Save Business Details  →'}
                     </button>
                   )}
                 </div>
@@ -854,7 +956,7 @@ export default function SettingsPage() {
               type="button"
               onClick={unlinkFacebook}
               disabled={facebookBusy || facebookIdentityCount < 2}
-              className="rounded-xl border border-[var(--border-soft)] px-4 py-2.5 text-sm font-semibold transition hover:bg-[var(--bg-surface-muted)] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--border-soft)] bg-[var(--bg-surface)] px-4 py-2.5 text-sm font-semibold transition hover:border-[var(--accent)] hover:bg-[var(--bg-surface-muted)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {facebookBusy ? 'Updating…' : 'Unlink Facebook'}
             </button>
@@ -863,7 +965,7 @@ export default function SettingsPage() {
               type="button"
               onClick={linkFacebook}
               disabled={facebookBusy}
-              className="crm-button-primary rounded-xl px-4 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+              className="crm-button-primary inline-flex min-h-11 items-center justify-center rounded-xl px-5 py-2.5 text-sm font-semibold shadow-sm transition hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50"
             >
               {facebookBusy ? 'Opening Facebook…' : 'Link Facebook'}
             </button>
@@ -899,7 +1001,7 @@ export default function SettingsPage() {
               <button
                 type="button"
                 onClick={() => setTheme('midnight')}
-                className="crm-card w-full px-4 py-4 text-left transition hover:-translate-y-0.5 hover:border-[var(--accent)]"
+                className="crm-card w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] px-4 py-4 text-left transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/30"
               >
                 <div className="text-base font-semibold">🌙 Midnight</div>
                 <div className="mt-1 text-xs text-[var(--text-soft)]">Dark interface</div>
@@ -908,7 +1010,7 @@ export default function SettingsPage() {
               <button
                 type="button"
                 onClick={() => setTheme('cloud')}
-                className="crm-card w-full px-4 py-4 text-left transition hover:-translate-y-0.5 hover:border-[var(--accent)]"
+                className="crm-card w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] px-4 py-4 text-left transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/30"
               >
                 <div className="text-base font-semibold">☁ Cloud</div>
                 <div className="mt-1 text-xs text-[var(--text-soft)]">Light interface</div>
@@ -917,7 +1019,7 @@ export default function SettingsPage() {
               <button
                 type="button"
                 onClick={() => setTheme('violet')}
-                className="crm-card w-full px-4 py-4 text-left transition hover:-translate-y-0.5 hover:border-[var(--accent)]"
+                className="crm-card w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] px-4 py-4 text-left transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/30"
               >
                 <div className="text-base font-semibold">🟣 Violet</div>
                 <div className="mt-1 text-xs text-[var(--text-soft)]">Violet accent</div>

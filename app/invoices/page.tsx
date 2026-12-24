@@ -4,7 +4,8 @@ import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { apiFetch } from '@/app/lib/api'
 import { LeadPicker, type LeadOption } from '@/app/components/leads/LeadPicker'
 import styles from './page.module.css'
-
+import { loadBusinessSettings } from '@/app/lib/business-settings'
+import InvoiceHistory from './InvoiceHistory'
 type InvoiceItem = {
   name: string
   quantity: string
@@ -41,7 +42,6 @@ function money(amount: number, currency: string) {
 }
 
 const inputClass = styles.input
-
 const labelClass = styles.label
 
 function Section({
@@ -86,6 +86,7 @@ function Field({
 }
 
 export default function InvoicesPage() {
+  const [tab, setTab] = useState<'create' | 'history'>('create')
   const [customLead, setCustomLead] = useState<LeadOption | null>(null)
   const [customerMode, setCustomerMode] = useState<'lead' | 'custom'>('lead')
 
@@ -123,41 +124,25 @@ export default function InvoicesPage() {
 
   useEffect(() => {
     let active = true
+    setBusinessSettingsLoading(true)
 
-    async function loadBusinessSettings() {
-      try {
-        setBusinessSettingsLoading(true)
-
-        const response = await apiFetch('/business-settings')
-        const data = await response.json().catch(() => null)
-
-        if (!response.ok) {
-          throw new Error(
-            data?.detail || 'Failed to load business settings.'
-          )
-        }
-
+    loadBusinessSettings()
+      .then((data) => {
         if (!active) return
-
-        setBusinessName(data?.business_name || '')
-        setBusinessAddress(data?.business_address || '')
-        setBusinessPhone(data?.business_phone || '')
-        setBusinessEmail(data?.business_email || '')
-        setLogoUrl(data?.logo_url || '')
-      } catch (err) {
+        setBusinessName(data.business_name || '')
+        setBusinessAddress(data.business_address || '')
+        setBusinessPhone(data.business_phone || '')
+        setBusinessEmail(data.business_email || '')
+        setLogoUrl(data.logo_url || '')
+      })
+      .catch((err) => {
         if (active) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : 'Failed to load business settings.'
-          )
+          setError(err instanceof Error ? err.message : 'Failed to load business settings.')
         }
-      } finally {
+      })
+      .finally(() => {
         if (active) setBusinessSettingsLoading(false)
-      }
-    }
-
-    void loadBusinessSettings()
+      })
 
     return () => {
       active = false
@@ -248,11 +233,6 @@ export default function InvoicesPage() {
       return
     }
 
-    if (!invoiceNumber.trim()) {
-      setError('Enter an invoice number.')
-      return
-    }
-
     if (dueDate && invoiceDate && dueDate < invoiceDate) {
       setError('Due date cannot be before invoice date.')
       return
@@ -307,7 +287,7 @@ export default function InvoicesPage() {
           customer_phone: customerPhone.trim() || null,
           customer_email: customerEmail.trim() || null,
           billing_address: billingAddress.trim() || null,
-          number: invoiceNumber.trim(),
+          number: null,
           currency: currency.toUpperCase(),
           date: invoiceDate,
           due_date: dueDate || null,
@@ -333,19 +313,19 @@ export default function InvoicesPage() {
       if (!response.ok) {
         const data = await response.json().catch(() => null)
 
-        const message = Array.isArray(data?.detail)
-          ? data.detail
-              .map((item: { msg?: string }) =>
-                item?.msg || 'Invalid input'
-              )
-              .join(', ')
-          : data?.detail || 'Failed to generate invoice.'
+        const detail = data?.detail
+        const message = typeof detail === 'string'
+          ? detail
+          : Array.isArray(detail)
+            ? detail.map((item: { msg?: string }) => item?.msg || 'Invalid input').join(', ')
+            : detail?.message || 'Failed to generate invoice.'
 
         throw new Error(message)
       }
 
       const pdf = await response.blob()
       const contentType = response.headers.get('content-type') || ''
+      const assigned = response.headers.get('X-Invoice-Number') || 'invoice'
 
       if (!contentType.includes('application/pdf')) {
         throw new Error('The server did not return a PDF.')
@@ -355,9 +335,7 @@ export default function InvoicesPage() {
       const anchor = document.createElement('a')
 
       anchor.href = url
-      anchor.download = `invoice-${invoiceNumber
-        .trim()
-        .replace(/[\\/:*?"<>| ]+/g, '-')}.pdf`
+      anchor.download = `invoice-${assigned.replace(/[^A-Za-z0-9._-]+/g, '-')}.pdf`
 
       document.body.appendChild(anchor)
       anchor.click()
@@ -367,7 +345,7 @@ export default function InvoicesPage() {
         window.URL.revokeObjectURL(url)
       }, 1000)
 
-      setSuccess('Invoice generated successfully.')
+      setSuccess(`Invoice ${assigned} generated successfully.`)
     } catch (err) {
       setError(
         err instanceof Error
@@ -414,6 +392,25 @@ export default function InvoicesPage() {
             </div>
           </header>
 
+                    <div className="mb-6 grid w-full max-w-xs grid-cols-2 gap-2 rounded-xl bg-[var(--bg-surface)] p-1">
+            <button
+              type="button"
+              onClick={() => setTab('create')}
+              className={`rounded-lg px-3 py-2 text-xs font-semibold ${tab === 'create' ? 'bg-blue-600 text-white' : 'text-[var(--text-muted)]'}`}
+            >
+              Create
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('history')}
+              className={`rounded-lg px-3 py-2 text-xs font-semibold ${tab === 'history' ? 'bg-blue-600 text-white' : 'text-[var(--text-muted)]'}`}
+            >
+              History
+            </button>
+          </div>
+
+          {tab === 'history' && <InvoiceHistory />}
+
           {/* FEEDBACK */}
           {error && (
             <div
@@ -434,10 +431,11 @@ export default function InvoicesPage() {
             </div>
           )}
 
-          <form
-            onSubmit={generateInvoice}
-            className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]"
-          >
+          {tab === 'create' && (
+            <form
+              onSubmit={generateInvoice}
+              className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]"
+            >
             {/* MAIN FORM */}
             <div className="min-w-0 space-y-6">
 
@@ -603,12 +601,12 @@ export default function InvoicesPage() {
                 description="Set the invoice reference, dates and payment information."
               >
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Invoice Number *">
+                  <Field label="Invoice Number (assigned on save)">
                     <input
-                      required
                       value={invoiceNumber}
                       onChange={(e) => setInvoiceNumber(e.target.value)}
-                      placeholder="INV-001"
+                      placeholder="Assigned automatically"
+                      disabled
                       className={inputClass}
                     />
                   </Field>
@@ -956,7 +954,10 @@ export default function InvoicesPage() {
                 </div>
               </section>
             </aside>
+            
           </form>
+          )}
+          
         </div>
       </main>
     </div>

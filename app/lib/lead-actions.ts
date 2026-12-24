@@ -1,4 +1,5 @@
 import { apiFetch, parseApiResponse } from './api'
+import { clearAllShared, invalidateShared } from './shared-cache'
 import type { FollowUp, FollowUpAssignee, FollowUpDraft, Lead } from './lead-types'
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' }
@@ -8,9 +9,15 @@ let assigneeCache: { at: number; data: FollowUpAssignee[] } | null = null
 
 export type LeadChange = { status?: string; notes?: string }
 
-/** Call on sign-out so the next user never sees the previous team's assignees. */
+/** Call on sign-out so the next user never sees the previous team's data. */
 export function clearLeadCaches() {
   assigneeCache = null
+  clearAllShared()
+}
+
+/** Call after any lead is created, imported, changed or deleted. */
+export function invalidateLeadPickers() {
+  invalidateShared('lead-picker')
 }
 
 export async function fetchAssignees(): Promise<FollowUpAssignee[]> {
@@ -57,6 +64,7 @@ export async function scheduleFollowUp(
       }),
     }),
   )
+  invalidateLeadPickers()
   return data.follow_up
 }
 
@@ -68,22 +76,26 @@ export async function patchLead(id: string, change: LeadChange): Promise<void> {
       body: JSON.stringify(change),
     }),
   )
+  invalidateLeadPickers()
 }
 
 export async function deleteLead(id: string): Promise<void> {
   await parseApiResponse<unknown>(
     await apiFetch(`/custom-leads/${id}`, { method: 'DELETE' }),
   )
+  invalidateLeadPickers()
 }
 
 export async function cancelFollowUp(id: string): Promise<void> {
   await parseApiResponse<unknown>(
     await apiFetch(`/custom-leads/${id}/follow-up`, { method: 'DELETE' }),
   )
+  invalidateLeadPickers()
 }
 
 export async function completeFollowUp(id: string): Promise<void> {
   await parseApiResponse<unknown>(
     await apiFetch(`/custom-leads/${id}/follow-up/complete`, { method: 'PATCH' }),
   )
+  invalidateLeadPickers()
 }
