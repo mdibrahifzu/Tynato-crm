@@ -8,18 +8,13 @@ import { LIST_PAGE_SIZE } from '@/app/lib/list-config'
 type Filters = Record<string, string>
 type Paging = { key: string; cursor: string | null }
 
-/**
- * Cursor-paged list.
- *
- * - Only keys in `defaults` are read from the URL and sent to the server.
- * - `initialLoading` is true until the first page for the current filters has
- *   finished. Pages use it to show a skeleton instead of an empty area.
- * - `loading` covers every request, including "load more".
- * - A cursor is tied to the filter key it was issued for.
- * - A cancelled request exits silently; a stale response is never applied.
- */
-export function usePagedList<T>(path: string, options: { limit?: number; defaults: Filters }) {
+
+export function usePagedList<T>(
+  path: string,
+  options: { limit?: number; defaults: Filters; autoLoad?: boolean },
+) {
   const limit = options.limit ?? LIST_PAGE_SIZE
+  const autoLoad = options.autoLoad ?? true
   const defaultsKey = JSON.stringify(options.defaults)
 
   const router = useRouter()
@@ -129,7 +124,7 @@ export function usePagedList<T>(path: string, options: { limit?: number; default
   // Load the next page when the sentinel scrolls into view.
   useEffect(() => {
     const node = sentinelRef.current
-    if (!node || !nextCursor) return
+    if (!autoLoad || !node || !nextCursor) return
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -139,7 +134,7 @@ export function usePagedList<T>(path: string, options: { limit?: number; default
     )
     observer.observe(node)
     return () => observer.disconnect()
-  }, [nextCursor, load])
+  }, [autoLoad, nextCursor, load])
 
   const setFilter = useCallback(
     (key: string, value: string) => {
@@ -150,6 +145,10 @@ export function usePagedList<T>(path: string, options: { limit?: number; default
     },
     [urlKey, pathname, router],
   )
+
+  const loadMore = useCallback(() => {
+    if (nextCursor && !busyRef.current) void load(nextCursor)
+  }, [nextCursor, load])
 
   const initialLoading = readyFor !== filterKey
 
@@ -163,6 +162,7 @@ export function usePagedList<T>(path: string, options: { limit?: number; default
     filters,
     setFilter,
     reload,
+    loadMore,
     sentinelRef,
     isEmpty: readyFor === filterKey && !loading && !error && items.length === 0,
   }

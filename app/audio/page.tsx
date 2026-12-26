@@ -169,9 +169,13 @@ function AudioPageContent() {
     filters,
     setFilter,
     reload,
-    sentinelRef,
+    loadMore,
     isEmpty,
-  } = usePagedList<AudioItem>('/audio', { defaults: { custom_lead_id: '' } })
+  } = usePagedList<AudioItem>('/audio', {
+    defaults: { custom_lead_id: '' },
+    limit: 5,
+    autoLoad: false,
+  })
 
   const leadFilter = filters.custom_lead_id
 
@@ -941,7 +945,18 @@ function AudioPageContent() {
                   <div className="py-3 text-center text-xs" style={{ color: 'var(--text-muted)' }}>Loading more recordings…</div>
                 )}
 
-                {nextCursor && <div ref={sentinelRef} className="h-4" />}
+                {nextCursor && (
+                  <div className="flex justify-center pt-2">
+                    <button
+                      type="button"
+                      onClick={loadMore}
+                      disabled={loading}
+                      className="rounded-lg border border-[var(--border-soft)] px-4 py-2 text-xs font-medium transition hover:bg-[var(--accent-soft)] disabled:opacity-50"
+                    >
+                      {loading ? 'Loading…' : 'Load next 5'}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </section>
