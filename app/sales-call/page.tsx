@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAppSession } from '@/app/lib/app-session'
 import {
@@ -10,10 +10,23 @@ import {
   type SalesCallBooking,
 } from '@/app/lib/api'
 
+type Slot = SalesCallAvailability['slots'][number]
+
 function todayLocalDate() {
   const now = new Date()
-  const offset = now.getTimezoneOffset() * 60000
-  return new Date(now.getTime() - offset).toISOString().slice(0, 10)
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+}
+
+function addDays(isoDate: string, days: number) {
+  const d = new Date(`${isoDate}T00:00:00`)
+  d.setDate(d.getDate() + days)
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+}
+
+function formatDay(isoDate: string) {
+  return new Date(`${isoDate}T00:00:00`).toLocaleDateString([], {
+    weekday: 'long', day: 'numeric', month: 'short',
+  })
 }
 
 export default function SalesCallPage() {
@@ -22,173 +35,204 @@ export default function SalesCallPage() {
 
   const [date, setDate] = useState(todayLocalDate)
   const [availability, setAvailability] = useState<SalesCallAvailability | null>(null)
-  const [bookings, setBookings] = useState<SalesCallBooking[]>([])
+  const [myBookings, setMyBookings] = useState<SalesCallBooking[]>([])
   const [loading, setLoading] = useState(true)
-  const [bookingId, setBookingId] = useState<string | null>(null)
+  const [selected, setSelected] = useState<Slot | null>(null)
+  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
-  const bookedStarts = useMemo(
-    () => new Set(bookings.map((item) => item.start_at)),
-    [bookings],
-  )
+  const bookedStarts = useMemo(() => new Set(myBookings.map((b) => b.start_at)), [myBookings])
 
-  async function load() {
+  const { morning, afternoon } = useMemo(() => {
+    const m: Slot[] = []
+    const a: Slot[] = []
+    for (const slot of availability?.slots ?? []) {
+      // Grouping uses the viewer's clock; display_time keeps the scheduler's timezone.
+      if (new Date(slot.start_at).getHours() < 12) m.push(slot)
+      else a.push(slot)
+    }
+    return { morning: m, afternoon: a }
+  }, [availability])
+
+  const load = useCallback(async (targetDate: string) => {
     setLoading(true)
     setError('')
-    setSuccess('')
-
     try {
-      // Both requests run in parallel: one round trip of waiting, not two.
-      const [availabilityResponse, bookingsResponse] = await Promise.all([
-        apiFetch(`/sales-call/availability?date=${encodeURIComponent(date)}`),
-        apiFetch(`/sales-call/my-bookings?date=${encodeURIComponent(date)}`),
+      const [avail, mine] = await Promise.all([
+        apiFetch(`/sales-call/availability?date=${encodeURIComponent(targetDate)}`).then(
+          (r) => parseApiResponse<SalesCallAvailability>(r),
+        ),
+        apiFetch(`/sales-call/my-bookings?date=${encodeURIComponent(targetDate)}`).then(
+          (r) => parseApiResponse<{ date: string; bookings: SalesCallBooking[] }>(r),
+        ),
       ])
-
-      const availabilityData = await parseApiResponse<SalesCallAvailability>(availabilityResponse)
-      const bookingsData = await parseApiResponse<{
-        date: string
-        bookings: SalesCallBooking[]
-      }>(bookingsResponse)
-
-      setAvailability(availabilityData)
-      setBookings(bookingsData.bookings)
+      setAvailability(avail)
+      setMyBookings(mine.bookings)
     } catch (err) {
       setAvailability(null)
-      setBookings([])
-      setError(err instanceof Error ? err.message : 'Unable to load sales call availability.')
+      setMyBookings([])
+      setError(err instanceof Error ? err.message : 'Could not load available times.')
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
-    // Wait for the shared session. Schedulers go to their own page; no extra request.
     if (pending) return
-
     if (isSalesScheduler) {
       router.replace('/sales-scheduling')
       return
     }
+    setSelected(null)
+    void load(date)
+  }, [date, pending, isSalesScheduler, load, router])
 
-    void load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date, pending, isSalesScheduler])
-
-  async function book(startAt: string) {
-    setBookingId(startAt)
+  async function confirmBooking() {
+    if (!selected) return
+    setSubmitting(true)
     setError('')
     setSuccess('')
-
     try {
-      const response = await apiFetch('/sales-call/book', {
+      const res = await apiFetch('/sales-call/book', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ start_at: startAt }),
+        body: JSON.stringify({ start_at: selected.start_at }),
       })
-
-      await parseApiResponse<SalesCallBooking>(response)
-      setSuccess('Sales call booked successfully.')
-      await load()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'This slot is no longer available.')
+      await parseApiResponse<SalesCallBooking>(res)
+      setSuccess(`Booked: ${selected.display_time} on ${formatDay(date)}. You will receive the call at this time.`)
+      setSelected(null)
+    } catch {
+      // Most failures mean another user took the slot. Show a clear message and refresh.
+      setError('That time is no longer available. Please pick another slot.')
+      setSelected(null)
     } finally {
-      setBookingId(null)
+      setSubmitting(false)
+      await load(date)
     }
+  }
+
+  function SlotGroup({ title, slots }: { title: string; slots: Slot[] }) {
+    if (slots.length === 0) return null
+    return (
+      <div className="mt-5">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</p>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {slots.map((slot) => {
+            const booked = bookedStarts.has(slot.start_at)
+            const isSelected = selected?.start_at === slot.start_at
+            return (
+              <button
+                key={slot.start_at}
+                type="button"
+                disabled={booked || submitting}
+                onClick={() => setSelected(slot)}
+                className={`rounded-xl border px-3 py-3 text-left text-sm transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                  isSelected
+                    ? 'border-blue-400 bg-blue-500/20 text-white'
+                    : 'border-white/10 bg-white/[0.03] text-slate-200 hover:border-blue-400/40'
+                }`}
+              >
+                <div className="font-semibold">{slot.display_time}</div>
+                <div className="mt-1 text-xs text-slate-400">{booked ? 'Your booking' : 'Available'}</div>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    )
   }
 
   return (
     <div className="crm-page flex min-h-screen">
-      <main className="min-w-0 flex-1 overflow-auto px-5 py-6 sm:px-8 sm:py-8">
-        <div className="mx-auto w-full max-w-5xl">
-          <div className="mb-6">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-400">
-              Sales Scheduling
-            </p>
-            <h1 className="mt-2 text-3xl font-semibold text-white">Book a Sales Call</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">
-              Choose an available time. Other customer bookings and internal scheduling details are never exposed here.
-            </p>
-          </div>
+      <main className="min-w-0 flex-1 px-5 py-6 sm:px-8 sm:py-8">
+        <div className="mx-auto w-full max-w-3xl">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-400">Sales Call</p>
+          <h1 className="mt-2 text-3xl font-semibold text-white">Book a sales call</h1>
+          <p className="mt-2 text-sm text-slate-400">
+            Times shown are in {availability?.timezone || 'the scheduler timezone'}.
+          </p>
 
-          <section className="rounded-2xl border border-white/10 bg-[var(--bg-card)] p-5 sm:p-6">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <label className="mb-2 block text-sm font-medium text-slate-300" htmlFor="sales-call-date">
-                  Date
-                </label>
+          <section className="mt-6 rounded-2xl border border-white/10 bg-[var(--bg-card)] p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setDate((d) => addDays(d, -1))}
+                disabled={date <= todayLocalDate() || loading}
+                className="rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-200 disabled:opacity-40"
+              >
+                ← Previous
+              </button>
+              <div className="text-center">
+                <div className="text-base font-semibold text-white">{formatDay(date)}</div>
                 <input
-                  id="sales-call-date"
                   type="date"
                   value={date}
-                  onChange={(event) => setDate(event.target.value)}
-                  className="rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-white outline-none focus:border-blue-400/50"
+                  min={todayLocalDate()}
+                  onChange={(e) => e.target.value && setDate(e.target.value)}
+                  className="mt-1 rounded-lg border border-white/10 bg-black/20 px-2 py-1 text-xs text-slate-300"
                 />
               </div>
-              <div className="text-sm text-slate-400">
-                Timezone: <span className="font-medium text-slate-200">{availability?.timezone || '—'}</span>
-              </div>
+              <button
+                type="button"
+                onClick={() => setDate((d) => addDays(d, 1))}
+                disabled={loading}
+                className="rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-200 disabled:opacity-40"
+              >
+                Next →
+              </button>
             </div>
-
-            {error && (
-              <div className="mt-5 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-                {error}
-              </div>
-            )}
 
             {success && (
               <div className="mt-5 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
                 {success}
               </div>
             )}
+            {error && (
+              <div className="mt-5 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+                {error}
+              </div>
+            )}
 
-            {bookings.length > 0 && (
-              <div className="mt-6 rounded-xl border border-blue-500/20 bg-blue-500/10 p-4">
-                <p className="text-sm font-semibold text-blue-200">Your booked sales call</p>
-                <div className="mt-2 space-y-1 text-sm text-slate-300">
-                  {bookings.map((booking) => (
-                    <p key={booking.id}>
-                      {new Date(booking.start_at).toLocaleString([], {
-                        dateStyle: 'medium',
-                        timeStyle: 'short',
-                      })}
-                    </p>
-                  ))}
+            {selected && (
+              <div className="mt-5 rounded-xl border border-blue-500/30 bg-blue-500/10 p-4">
+                <p className="text-sm text-slate-200">
+                  Confirm your sales call at <span className="font-semibold text-white">{selected.display_time}</span> on{' '}
+                  <span className="font-semibold text-white">{formatDay(date)}</span>?
+                </p>
+                <div className="mt-3 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void confirmBooking()}
+                    disabled={submitting}
+                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+                  >
+                    {submitting ? 'Booking…' : 'Confirm booking'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelected(null)}
+                    disabled={submitting}
+                    className="rounded-lg border border-white/10 px-4 py-2 text-sm text-slate-300"
+                  >
+                    Cancel
+                  </button>
                 </div>
               </div>
             )}
 
-            <div className="mt-6">
+            <div className="mt-2">
               {loading ? (
-                <div className="rounded-xl border border-white/10 bg-black/10 px-4 py-10 text-center text-sm text-slate-400">
-                  Loading available slots…
-                </div>
-              ) : availability?.slots.length ? (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {availability.slots.map((slot) => {
-                    const alreadyBooked = bookedStarts.has(slot.start_at)
-                    const busy = bookingId === slot.start_at
-
-                    return (
-                      <button
-                        key={slot.start_at}
-                        type="button"
-                        disabled={alreadyBooked || Boolean(bookingId)}
-                        onClick={() => void book(slot.start_at)}
-                        className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-4 text-left transition hover:border-blue-400/40 hover:bg-blue-500/10 disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        <div className="text-base font-semibold text-white">{slot.display_time}</div>
-                        <div className="mt-1 text-xs text-slate-400">
-                          {busy ? 'Booking…' : alreadyBooked ? 'Booked' : 'Available'}
-                        </div>
-                      </button>
-                    )
-                  })}
+                <div className="py-10 text-center text-sm text-slate-400">Loading available times…</div>
+              ) : morning.length + afternoon.length === 0 ? (
+                <div className="py-10 text-center text-sm text-slate-400">
+                  No sales-call times on this day. Use Next → to find the next available day.
                 </div>
               ) : (
-                <div className="rounded-xl border border-white/10 bg-black/10 px-4 py-10 text-center text-sm text-slate-400">
-                  No sales-call slots are available for this date.
-                </div>
+                <>
+                  <SlotGroup title="Morning" slots={morning} />
+                  <SlotGroup title="Afternoon" slots={afternoon} />
+                </>
               )}
             </div>
           </section>
