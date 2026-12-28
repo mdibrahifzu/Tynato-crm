@@ -25,9 +25,19 @@ function addDays(isoDate: string, days: number) {
 
 function formatDay(isoDate: string) {
   return new Date(`${isoDate}T00:00:00`).toLocaleDateString([], {
-    weekday: 'long', day: 'numeric', month: 'short',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
   })
 }
+
+const card = {
+  background: 'var(--bg-card)',
+  borderColor: 'var(--border-soft)',
+  color: 'var(--text-primary)',
+} as const
+
+const muted = { color: 'var(--text-muted)' } as const
 
 export default function SalesCallPage() {
   const router = useRouter()
@@ -48,7 +58,6 @@ export default function SalesCallPage() {
     const m: Slot[] = []
     const a: Slot[] = []
     for (const slot of availability?.slots ?? []) {
-      // Grouping uses the viewer's clock; display_time keeps the scheduler's timezone.
       if (new Date(slot.start_at).getHours() < 12) m.push(slot)
       else a.push(slot)
     }
@@ -60,11 +69,11 @@ export default function SalesCallPage() {
     setError('')
     try {
       const [avail, mine] = await Promise.all([
-        apiFetch(`/sales-call/availability?date=${encodeURIComponent(targetDate)}`).then(
-          (r) => parseApiResponse<SalesCallAvailability>(r),
+        apiFetch(`/sales-call/availability?date=${encodeURIComponent(targetDate)}`).then((r) =>
+          parseApiResponse<SalesCallAvailability>(r),
         ),
-        apiFetch(`/sales-call/my-bookings?date=${encodeURIComponent(targetDate)}`).then(
-          (r) => parseApiResponse<{ date: string; bookings: SalesCallBooking[] }>(r),
+        apiFetch(`/sales-call/my-bookings?date=${encodeURIComponent(targetDate)}`).then((r) =>
+          parseApiResponse<{ date: string; bookings: SalesCallBooking[] }>(r),
         ),
       ])
       setAvailability(avail)
@@ -100,10 +109,9 @@ export default function SalesCallPage() {
         body: JSON.stringify({ start_at: selected.start_at }),
       })
       await parseApiResponse<SalesCallBooking>(res)
-      setSuccess(`Booked: ${selected.display_time} on ${formatDay(date)}. You will receive the call at this time.`)
+      setSuccess(`Booked for ${selected.display_time} on ${formatDay(date)}.`)
       setSelected(null)
     } catch {
-      // Most failures mean another user took the slot. Show a clear message and refresh.
       setError('That time is no longer available. Please pick another slot.')
       setSelected(null)
     } finally {
@@ -115,8 +123,10 @@ export default function SalesCallPage() {
   function SlotGroup({ title, slots }: { title: string; slots: Slot[] }) {
     if (slots.length === 0) return null
     return (
-      <div className="mt-5">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</p>
+      <div className="mt-6">
+        <p className="mb-3 text-xs font-semibold uppercase tracking-wide" style={muted}>
+          {title}
+        </p>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {slots.map((slot) => {
             const booked = bookedStarts.has(slot.start_at)
@@ -127,14 +137,17 @@ export default function SalesCallPage() {
                 type="button"
                 disabled={booked || submitting}
                 onClick={() => setSelected(slot)}
-                className={`rounded-xl border px-3 py-3 text-left text-sm transition disabled:cursor-not-allowed disabled:opacity-60 ${
-                  isSelected
-                    ? 'border-blue-400 bg-blue-500/20 text-white'
-                    : 'border-white/10 bg-white/[0.03] text-slate-200 hover:border-blue-400/40'
-                }`}
+                className="rounded-xl border px-4 py-3 text-left transition disabled:cursor-not-allowed disabled:opacity-60"
+                style={{
+                  borderColor: isSelected ? 'var(--accent)' : 'var(--border-soft)',
+                  background: isSelected ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                  color: 'var(--text-primary)',
+                }}
               >
-                <div className="font-semibold">{slot.display_time}</div>
-                <div className="mt-1 text-xs text-slate-400">{booked ? 'Your booking' : 'Available'}</div>
+                <div className="text-sm font-semibold">{slot.display_time}</div>
+                <div className="mt-1 text-xs" style={muted}>
+                  {booked ? 'Your booking' : isSelected ? 'Selected' : 'Available'}
+                </div>
               </button>
             )
           })}
@@ -143,69 +156,96 @@ export default function SalesCallPage() {
     )
   }
 
+  const hasSlots = morning.length + afternoon.length > 0
+
   return (
-    <div className="crm-page flex min-h-screen">
-      <main className="min-w-0 flex-1 px-5 py-6 sm:px-8 sm:py-8">
+    <div className="crm-page flex min-h-screen" style={{ background: 'var(--bg-main)' }}>
+      <main className="min-w-0 flex-1 px-4 py-6 sm:px-8 sm:py-10">
         <div className="mx-auto w-full max-w-3xl">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-400">Sales Call</p>
-          <h1 className="mt-2 text-3xl font-semibold text-white">Book a sales call</h1>
-          <p className="mt-2 text-sm text-slate-400">
-            Times shown are in {availability?.timezone || 'the scheduler timezone'}.
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--accent)]">Sales call</p>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
+            Book a sales call
+          </h1>
+          <p className="mt-2 text-sm" style={muted}>
+            Times are shown in {availability?.timezone || 'the scheduler timezone'}.
           </p>
 
-          <section className="mt-6 rounded-2xl border border-white/10 bg-[var(--bg-card)] p-5 sm:p-6">
-            <div className="flex items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => setDate((d) => addDays(d, -1))}
-                disabled={date <= todayLocalDate() || loading}
-                className="rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-200 disabled:opacity-40"
-              >
-                ← Previous
-              </button>
-              <div className="text-center">
-                <div className="text-base font-semibold text-white">{formatDay(date)}</div>
+          <section className="mt-6 rounded-2xl border p-5 sm:p-6" style={card}>
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDate((d) => addDays(d, -1))}
+                  disabled={date <= todayLocalDate() || loading}
+                  className="rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-40"
+                  style={{ borderColor: 'var(--border-soft)', color: 'var(--text-primary)' }}
+                >
+                  ← Previous day
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDate((d) => addDays(d, 1))}
+                  disabled={loading}
+                  className="rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-40"
+                  style={{ borderColor: 'var(--border-soft)', color: 'var(--text-primary)' }}
+                >
+                  Next day →
+                </button>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <span className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  {formatDay(date)}
+                </span>
                 <input
                   type="date"
                   value={date}
                   min={todayLocalDate()}
                   onChange={(e) => e.target.value && setDate(e.target.value)}
-                  className="mt-1 rounded-lg border border-white/10 bg-black/20 px-2 py-1 text-xs text-slate-300"
+                  className="rounded-lg border px-2 py-1.5 text-sm"
+                  style={{
+                    borderColor: 'var(--border-soft)',
+                    background: 'var(--bg-surface)',
+                    color: 'var(--text-primary)',
+                  }}
                 />
               </div>
-              <button
-                type="button"
-                onClick={() => setDate((d) => addDays(d, 1))}
-                disabled={loading}
-                className="rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-200 disabled:opacity-40"
-              >
-                Next →
-              </button>
             </div>
 
             {success && (
-              <div className="mt-5 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
+              <div
+                role="status"
+                className="mt-5 rounded-xl border px-4 py-3 text-sm"
+                style={{ borderColor: 'var(--success)', background: 'var(--success-soft)', color: 'var(--success)' }}
+              >
                 {success}
               </div>
             )}
             {error && (
-              <div className="mt-5 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+              <div
+                role="alert"
+                className="mt-5 rounded-xl border px-4 py-3 text-sm"
+                style={{ borderColor: 'var(--danger)', background: 'var(--danger-soft)', color: 'var(--danger)' }}
+              >
                 {error}
               </div>
             )}
 
             {selected && (
-              <div className="mt-5 rounded-xl border border-blue-500/30 bg-blue-500/10 p-4">
-                <p className="text-sm text-slate-200">
-                  Confirm your sales call at <span className="font-semibold text-white">{selected.display_time}</span> on{' '}
-                  <span className="font-semibold text-white">{formatDay(date)}</span>?
+              <div
+                className="mt-5 rounded-xl border p-4"
+                style={{ borderColor: 'var(--accent-border)', background: 'var(--accent-soft)' }}
+              >
+                <p className="text-sm" style={{ color: 'var(--text-primary)' }}>
+                  Confirm your sales call at <strong>{selected.display_time}</strong> on{' '}
+                  <strong>{formatDay(date)}</strong>?
                 </p>
                 <div className="mt-3 flex gap-2">
                   <button
                     type="button"
                     onClick={() => void confirmBooking()}
                     disabled={submitting}
-                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+                    className="crm-button-primary rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-50"
                   >
                     {submitting ? 'Booking…' : 'Confirm booking'}
                   </button>
@@ -213,7 +253,7 @@ export default function SalesCallPage() {
                     type="button"
                     onClick={() => setSelected(null)}
                     disabled={submitting}
-                    className="rounded-lg border border-white/10 px-4 py-2 text-sm text-slate-300"
+                    className="crm-button-secondary rounded-lg px-4 py-2 text-sm"
                   >
                     Cancel
                   </button>
@@ -223,11 +263,13 @@ export default function SalesCallPage() {
 
             <div className="mt-2">
               {loading ? (
-                <div className="py-10 text-center text-sm text-slate-400">Loading available times…</div>
-              ) : morning.length + afternoon.length === 0 ? (
-                <div className="py-10 text-center text-sm text-slate-400">
-                  No sales-call times on this day. Use Next → to find the next available day.
-                </div>
+                <p className="py-10 text-center text-sm" style={muted}>
+                  Loading available times…
+                </p>
+              ) : !hasSlots ? (
+                <p className="py-10 text-center text-sm" style={muted}>
+                  No sales-call times on this day. Use Next day → to find an available day.
+                </p>
               ) : (
                 <>
                   <SlotGroup title="Morning" slots={morning} />
