@@ -78,6 +78,15 @@ const ACCEPTED_TYPES = new Set([
 
 const ACCEPTED_EXTENSIONS = /\.(mp3|wav|m4a|aac|ogg|flac|webm)$/i
 
+function validateFile(nextFile: File): string {
+  if (!nextFile.size) return 'The selected file is empty.'
+  if (nextFile.size > MAX_FILE_SIZE) return 'Audio file must be 25 MB or smaller.'
+  if (!ACCEPTED_EXTENSIONS.test(nextFile.name)) {
+    return 'Unsupported format. Use MP3, WAV, M4A, AAC, OGG, FLAC, or WEBM.'
+  }
+  return ''
+}
+
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
@@ -117,18 +126,6 @@ function statusClass(status: AudioStatus) {
   }
 }
 
-function validateFile(nextFile: File): string {
-  if (!nextFile.size) return 'The selected file is empty.'
-  if (nextFile.size > MAX_FILE_SIZE) return 'Audio file must be 25 MB or smaller.'
-
-  const validMime = !nextFile.type || ACCEPTED_TYPES.has(nextFile.type)
-  const validExtension = ACCEPTED_EXTENSIONS.test(nextFile.name)
-
-  if (!validMime || !validExtension) {
-    return 'Unsupported format. Use MP3, WAV, M4A, AAC, OGG, FLAC, or WEBM.'
-  }
-  return ''
-}
 
 function ResultList({ id, title, values }: { id: string; title: string; values?: string[] | null }) {
   if (!values || values.length === 0) return null
@@ -777,7 +774,7 @@ function AudioPageContent() {
             <input
               ref={inputRef}
               type="file"
-              accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,.webm,audio/*"
+                accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,.webm,audio/*"
               onChange={chooseFile}
               className="sr-only"
             />
