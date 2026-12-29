@@ -4,19 +4,15 @@ import logging
 
 from pydantic import ValidationError
 
+import json
+
 from google.genai import types
 
 from app.schemas.audio_evaluation import AudioEvaluationResult
-
-from app.services.gemini_service import (
-
-    GEMINI_MODELS,
-
-    _get_client,
-
-    _is_retryable_error,
-
-)
+from app.services.gemini_policy import ChainOutcome, run_chain
+from app.services.gemini_quota import DbBlocker
+from app.services.gemini_service import GEMINI_MODELS
+from app.services.tenant_keys import gemini_for_team
 
 import random
 
@@ -1027,135 +1023,25 @@ or evidence is ambiguous.
 Return JSON matching the supplied AudioEvaluationResult schema exactly.
 
 """
+def evaluate_with_policy(transcript: str, team_id=None) -> ChainOutcome:
+    client, key_fp = gemini_for_team(team_id)
 
-def _generate_evaluation(
-    client,
-    transcript: str,
-) -> tuple[AudioEvaluationResult, str]:
-    """Try the configured Gemini models, falling back on bad output/transient errors."""
-    attempted_models: list[str] = []
-    last_error: Exception | None = None
-    retryable_failure_seen = False
+    def call(model: str):
+        return client.models.generate_content(
+            model=model,
+            contents=[_PROMPT, transcript],
+            config=types.GenerateContentConfig(
+                temperature=0.1,
+                response_mime_type="application/json",
+                response_json_schema=GEMINI_RESPONSE_SCHEMA,
+            ),
+        )
 
-    for model in dict.fromkeys(GEMINI_MODELS):
-        attempted_models.append(model)
+    def validate(response):
+        raw = getattr(response, "text", None)
+        if not isinstance(raw, str) or not raw.strip():
+            raise ValueError("empty response")
+        payload = _reconcile_scores(json.loads(raw))
+        return AudioEvaluationResult.model_validate(payload)
 
-        try:
-            response = client.models.generate_content(
-                model=model,
-                contents=[_PROMPT, transcript],
-                config=types.GenerateContentConfig(
-                    temperature=0.1,
-                    response_mime_type="application/json",
-                    response_json_schema=GEMINI_RESPONSE_SCHEMA,
-                ),
-            )
-
-            response_text = getattr(response, "text", None)
-            if not isinstance(response_text, str) or not response_text.strip():
-                last_error = ValueError(
-                    f"Gemini returned an empty response from model {model}."
-                )
-                retryable_failure_seen = True
-                logger.warning("%s", last_error)
-                continue
-
-            try:
-                result = AudioEvaluationResult.model_validate_json(response_text)
-            except ValidationError as exc:
-                # A successful HTTP response can still contain malformed JSON or
-                # data that does not match AudioEvaluationResult. Try the next model.
-                last_error = exc
-                retryable_failure_seen = True
-                logger.warning(
-                    "Gemini model %s returned an invalid evaluation payload: %s",
-                    model,
-                    exc,
-                )
-                continue
-
-            logger.info("Audio evaluation response validated using Gemini model %s", model)
-            return result, model
-
-        except ValidationError as exc:
-            # Defensive catch for any Pydantic validation raised around response parsing.
-            last_error = exc
-            retryable_failure_seen = True
-            logger.warning(
-                "Gemini model %s returned invalid evaluation data: %s",
-                model,
-                exc,
-            )
-            continue
-
-        except Exception as exc:
-            last_error = exc
-            if not _is_retryable_error(exc):
-                logger.exception("Non-retryable Gemini evaluation error for model %s", model)
-                raise
-
-            retryable_failure_seen = True
-            logger.warning(
-                "Transient Gemini evaluation error for model %s; trying fallback: %s",
-                model,
-                exc,
-            )
-            time.sleep(2)
-
-    attempted = ", ".join(attempted_models) if attempted_models else "(no models configured)"
-    message = (
-        "All configured Gemini models failed to return a valid audio evaluation. "
-        f"Tried: {attempted}. Last error: {last_error}"
-    )
-    if retryable_failure_seen:
-        raise RetryableEvaluationError(message) from last_error
-    raise RuntimeError(message) from last_error
-
-def evaluate_transcript_with_backoff(
-    transcript: str,
-    max_cycles: int = 3,
-) -> tuple[AudioEvaluationResult, str]:
-    """Evaluate transcript with bounded exponential backoff across model cycles."""
-    if not isinstance(transcript, str) or not transcript.strip():
-        raise EmptyTranscriptError("No transcript available to evaluate.")
-    if max_cycles < 1:
-        raise ValueError("max_cycles must be at least 1")
-
-    client = _get_client()
-    delay = 2.0
-    last_error: Exception | None = None
-
-    for cycle in range(max_cycles):
-        try:
-            return _generate_evaluation(client, transcript)
-        except Exception as exc:
-            last_error = exc
-            can_retry = isinstance(exc, RetryableEvaluationError) or _is_retryable_error(exc)
-            logger.warning(
-                "Audio evaluation cycle %s/%s failed: %s",
-                cycle + 1,
-                max_cycles,
-                exc,
-            )
-            if not can_retry or cycle == max_cycles - 1:
-                raise
-
-            time.sleep(delay + random.uniform(0, 0.5))
-            delay *= 2
-
-    # Defensive fallback; the loop normally returns or raises.
-    raise RuntimeError("Audio evaluation stopped without a result.") from last_error
-
-def evaluate_transcript(
-
-    transcript: str,
-
-) -> tuple[AudioEvaluationResult, str]:
-
-    if not isinstance(transcript, str) or not transcript.strip():
-
-        raise EmptyTranscriptError("No transcript available to evaluate.")
-
-    client = _get_client()
-
-    return _generate_evaluation(client, transcript)
+    return run_chain(GEMINI_MODELS, call, validate, blocker=DbBlocker(key_fp))

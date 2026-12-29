@@ -47,7 +47,7 @@ def create_upload(
     if len(data) != size or len(data) > size:
         raise HTTPException(status_code=413, detail="Uploaded audio exceeds the maximum size.")
 
-    validate_audio_signature(data, mime_type)
+    mime_type = validate_audio_signature(data, mime_type)
 
     audio_id = uuid4()
     team_id = team["team_id"] if team else None

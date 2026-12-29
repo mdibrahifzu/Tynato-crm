@@ -50,47 +50,26 @@ def get_dashboard_stats(db: Session) -> dict[str, Any]:
     }
 
 
-def list_organizations(
-    db: Session,
-    search: str | None = None,
-):
+def list_organizations(db, search: str | None = None, limit: int = 50, offset: int = 0):
     sql = """
         SELECT
-            t.id,
-            t.name,
-            t.owner_id,
-            t.plan,
-            t.status,
-            t.member_limit,
-            t.search_limit,
-            t.searches_used,
-            t.created_at,
+            t.id, t.name, t.owner_id, t.plan, t.status,
+            t.member_limit, t.search_limit, t.searches_used, t.created_at,
             p.full_name AS owner_name,
             p.email AS owner_email
         FROM public.teams t
-        LEFT JOIN public.profiles p
-            ON p.id = t.owner_id
+        LEFT JOIN public.profiles p ON p.id = t.owner_id
     """
-
-    params: dict[str, Any] = {}
-
+    params: dict = {"limit": limit, "offset": offset}
     if search and search.strip():
         sql += """
-            WHERE
-                t.name ILIKE :search
-                OR p.email ILIKE :search
-                OR p.full_name ILIKE :search
+        WHERE t.name ILIKE :search
+           OR p.email ILIKE :search
+           OR p.full_name ILIKE :search
         """
         params["search"] = f"%{search.strip()}%"
-
-    sql += """
-        ORDER BY t.created_at DESC
-    """
-
-    return db.execute(
-        text(sql),
-        params,
-    ).mappings().all()
+    sql += " ORDER BY t.created_at DESC LIMIT :limit OFFSET :offset"
+    return db.execute(text(sql), params).mappings().all()
 
 
 def get_organization(
@@ -223,33 +202,50 @@ def list_team_modules(
     db: Session,
     team_id,
 ):
-    return db.execute(
+    from app.services.admin_query import effective_module_state
+
+    rows = db.execute(
         text(
             """
             SELECT
                 m.module_key,
                 m.module_name,
                 m.is_enabled AS global_enabled,
+                tm.is_enabled AS legacy_org_enabled,
+                tm.access_override,
                 COALESCE(
+                    tm.access_override,
                     tm.is_enabled,
                     TRUE
                 ) AS team_enabled,
-                (
-                    m.is_enabled
-                    AND COALESCE(
-                        tm.is_enabled,
-                        TRUE
-                    )
-                ) AS effective_enabled
+                t.status AS team_status
             FROM public.crm_module_settings m
+            JOIN public.teams t
+                ON t.id = :team_id
             LEFT JOIN public.crm_team_module_settings tm
                 ON tm.module_key = m.module_key
-               AND tm.team_id = :team_id
+               AND tm.team_id = t.id
             ORDER BY m.module_name
             """
         ),
         {"team_id": team_id},
     ).mappings().all()
+
+    result = []
+
+    for row in rows:
+        item = dict(row)
+
+        item["effective_enabled"] = effective_module_state(
+            team_status=item["team_status"],
+            global_enabled=item["global_enabled"],
+            access_override=item["access_override"],
+            legacy_enabled=item["legacy_org_enabled"],
+        )
+
+        result.append(item)
+
+    return result
 
 
 def update_team_module(
@@ -294,43 +290,145 @@ def update_team_module(
     ).mappings().first()
 
 
-def list_users(
-    db: Session,
-    search: str | None = None,
-):
+def list_users(db, search: str | None = None, limit: int = 50, offset: int = 0):
     sql = """
-        SELECT
-            id,
-            email,
-            full_name,
-            role,
-            platform_role,
-            is_active,
-            subscription_tier,
-            created_at
+        SELECT id, email, full_name, role, platform_role, is_active, created_at
         FROM public.profiles
     """
-
-    params: dict[str, Any] = {}
-
+    params: dict = {"limit": limit, "offset": offset}
     if search and search.strip():
-        sql += """
-            WHERE
-                email ILIKE :search
-                OR full_name ILIKE :search
-        """
+        sql += " WHERE email ILIKE :search OR full_name ILIKE :search"
         params["search"] = f"%{search.strip()}%"
+    sql += " ORDER BY created_at DESC LIMIT :limit OFFSET :offset"
+    return db.execute(text(sql), params).mappings().all()
 
-    sql += """
-        ORDER BY created_at DESC
-        LIMIT 200
-    """
-
+def get_team_header(
+    db: Session,
+    team_id,
+):
     return db.execute(
-        text(sql),
-        params,
-    ).mappings().all()
+        text(
+            """
+            SELECT
+                id,
+                name,
+                status
+            FROM public.teams
+            WHERE id = :team_id
+            LIMIT 1
+            """
+        ),
+        {"team_id": team_id},
+    ).mappings().first()
 
+
+def get_team_module_context(
+    db: Session,
+    team_id,
+    module_key: str,
+):
+    return db.execute(
+        text(
+            """
+            SELECT
+                t.id AS team_id,
+                t.name AS team_name,
+                t.status AS team_status,
+                m.module_key,
+                m.module_name,
+                m.is_enabled AS global_enabled,
+                tm.is_enabled AS legacy_org_enabled,
+                tm.access_override AS old_override
+            FROM public.teams t
+            JOIN public.crm_module_settings m
+                ON m.module_key = :module_key
+            LEFT JOIN public.crm_team_module_settings tm
+                ON tm.team_id = t.id
+               AND tm.module_key = m.module_key
+            WHERE t.id = :team_id
+            LIMIT 1
+            """
+        ),
+        {
+            "team_id": team_id,
+            "module_key": module_key,
+        },
+    ).mappings().first()
+
+
+def set_team_module_override(
+    db: Session,
+    team_id,
+    module_key: str,
+    access_override: bool,
+):
+    return db.execute(
+        text(
+            """
+            INSERT INTO public.crm_team_module_settings (
+                team_id,
+                module_key,
+                is_enabled,
+                access_override
+            )
+            VALUES (
+                :team_id,
+                :module_key,
+                TRUE,
+                :access_override
+            )
+            ON CONFLICT (
+                team_id,
+                module_key
+            )
+            DO UPDATE SET
+                access_override = EXCLUDED.access_override,
+                updated_at = NOW()
+            RETURNING
+                id,
+                team_id,
+                module_key,
+                is_enabled,
+                access_override,
+                updated_at
+            """
+        ),
+        {
+            "team_id": team_id,
+            "module_key": module_key,
+            "access_override": access_override,
+        },
+    ).mappings().first()
+
+
+def clear_team_module_override(
+    db: Session,
+    team_id,
+    module_key: str,
+):
+    return db.execute(
+        text(
+            """
+            UPDATE public.crm_team_module_settings
+            SET
+                access_override = NULL,
+                updated_at = NOW()
+            WHERE team_id = :team_id
+              AND module_key = :module_key
+            RETURNING
+                id,
+                team_id,
+                module_key,
+                is_enabled,
+                access_override,
+                updated_at
+            """
+        ),
+        {
+            "team_id": team_id,
+            "module_key": module_key,
+        },
+    ).mappings().first()
 
 def create_audit_log(
     db: Session,

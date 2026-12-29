@@ -1,33 +1,63 @@
 import hashlib
-from typing import Optional
+import os
+from functools import lru_cache
 
-from cryptography.fernet import Fernet, InvalidToken
-
-from app.meta.config import META_ENCRYPTION_KEY
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 
-def _fernet() -> Fernet:
-    if not META_ENCRYPTION_KEY:
-        raise RuntimeError("META_ENCRYPTION_KEY is not configured")
+def _build(env_name: str) -> MultiFernet:
+    raw = os.getenv(env_name, "").strip()
+    if not raw:
+        raise RuntimeError(f"{env_name} is not configured")
     try:
-        return Fernet(META_ENCRYPTION_KEY.encode("ascii"))
+        keys = [Fernet(k.strip().encode("ascii")) for k in raw.split(",") if k.strip()]
     except Exception as exc:
-        raise RuntimeError(
-            "META_ENCRYPTION_KEY must be a valid Fernet key"
-        ) from exc
+        raise RuntimeError(f"{env_name} must contain valid Fernet keys") from exc
+    if not keys:
+        raise RuntimeError(f"{env_name} is not configured")
+    return MultiFernet(keys)
 
 
+@lru_cache(maxsize=None)
+def _meta() -> MultiFernet:
+    return _build("META_ENCRYPTION_KEY")
+
+
+@lru_cache(maxsize=None)
+def _tenant() -> MultiFernet:
+    return _build("TENANT_SECRET_KEYS")
+
+
+def _encrypt(f: MultiFernet, value: str) -> str:
+    if not value:
+        raise ValueError("Value cannot be empty")
+    return f.encrypt(value.encode("utf-8")).decode("ascii")
+
+
+def _decrypt(f: MultiFernet, ciphertext: str) -> str:
+    try:
+        return f.decrypt(ciphertext.encode("ascii")).decode("utf-8")
+    except InvalidToken as exc:
+        # Never include the ciphertext in the error.
+        raise RuntimeError("Stored credential could not be decrypted") from exc
+
+
+# Meta credentials (existing callers)
 def encrypt_token(token: str) -> str:
-    if not token:
-        raise ValueError("Token cannot be empty")
-    return _fernet().encrypt(token.encode("utf-8")).decode("ascii")
+    return _encrypt(_meta(), token)
 
 
 def decrypt_token(ciphertext: str) -> str:
-    try:
-        return _fernet().decrypt(ciphertext.encode("ascii")).decode("utf-8")
-    except InvalidToken as exc:
-        raise RuntimeError("Stored Meta credential could not be decrypted") from exc
+    return _decrypt(_meta(), ciphertext)
+
+
+# Tenant provider keys (Gemini, Resend, others)
+def encrypt_secret(secret: str) -> str:
+    return _encrypt(_tenant(), secret)
+
+
+def decrypt_secret(ciphertext: str) -> str:
+    return _decrypt(_tenant(), ciphertext)
 
 
 def hash_state(state: str) -> str:
