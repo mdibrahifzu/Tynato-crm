@@ -1,5 +1,7 @@
 'use client'
 
+import '@/app/super-admin/super-admin-dark.css'
+
 import { useEffect, useState } from 'react'
 import {
   getAuditLogs,
@@ -50,7 +52,7 @@ export default function AuditLogsPage() {
   }, [])
 
   return (
-    <section className="min-h-screen p-5 sm:p-8">
+    <section className="sa-dark min-h-screen p-5 sm:p-8">
       <PageHeader
         eyebrow="Platform"
         title="Audit logs"
