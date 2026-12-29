@@ -27,7 +27,7 @@ const plans = [
     tier: "Silver",
     name: "Starter",
     description: "For small teams getting organised with leads, follow-ups and invoicing.",
-    features: ["Up to 2 users", "4 AI searches per month", "Lead management", "Invoice generation", "12 invoices per month"],
+    features: ["Up to 2 users", "10 AI searches per month", "Lead management", "Invoice generation", "20 invoices per month"],
     featured: false,
   },
   {
@@ -35,7 +35,7 @@ const plans = [
     tier: "Gold",
     name: "Pro",
     description: "For growing teams that need more users, deeper call insights and unlimited invoices.",
-    features: ["Up to 4 users", "10 to 15 AI analyses per month", "Unlimited invoices", "Lead management", "Follow-ups and reminders"],
+    features: ["Up to 4 users", "90 AI analyses per month", "Unlimited invoices", "Lead management", "Follow-ups and reminders"],
     featured: true,
   },
   {
