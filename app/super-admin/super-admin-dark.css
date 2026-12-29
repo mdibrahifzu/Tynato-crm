@@ -1,0 +1,28 @@
+/* Dark theme for Super Admin content. !important beats the light overrides. */
+.sa-dark {
+  color-scheme: dark;
+  min-height: 100vh;
+  background: linear-gradient(180deg, #101c36 0, #0a1122 320px) #0a1122 !important;
+  color: #dbe4f3;
+}
+.sa-dark h1, .sa-dark h2, .sa-dark .text-white { color: #ffffff !important; }
+.sa-dark .text-slate-200 { color: #e2e8f0 !important; }
+.sa-dark .text-slate-300 { color: #cbd5e1 !important; }
+.sa-dark .text-slate-400 { color: #a8b6cf !important; }
+.sa-dark .text-slate-500, .sa-dark .text-slate-600 { color: #8595b2 !important; }
+
+.sa-dark table { background: #0f1a31; }
+.sa-dark thead { background: #16233f !important; }
+.sa-dark th { color: #b8c6e0 !important; }
+.sa-dark tbody tr { border-color: #1e2d4d !important; }
+.sa-dark tbody tr:hover { background: #14213d !important; }
+
+.sa-dark input {
+  background: #111d36 !important;
+  border-color: #2b3d63 !important;
+  color: #ffffff !important;
+}
+.sa-dark input::placeholder { color: #8595b2 !important; }
+
+/* Primary button text stays white */
+.sa-dark button[type='submit'] { color: #ffffff !important; }

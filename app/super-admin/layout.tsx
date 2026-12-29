@@ -1,91 +1,50 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
-import { supabase } from '@/app/lib/supabase'
-import { superAdminAccessCheck } from '@/app/lib/api'
+import { getAppSession } from '@/app/lib/api'
 import SuperAdminSidebar from '@/app/components/SuperAdminSidebar'
 
-export default function SuperAdminLayout({
-  children,
-}: {
-  children: React.ReactNode
-}) {
+export default function SuperAdminLayout({ children }: { children: ReactNode }) {
   const router = useRouter()
-
-  const [loading, setLoading] = useState(true)
-  const [authorized, setAuthorized] = useState(false)
+  const [state, setState] = useState<'checking' | 'allowed' | 'denied'>('checking')
 
   useEffect(() => {
     let cancelled = false
 
-    async function verifyAccess() {
-      try {
-        const {
-          data: { session },
-        } = await supabase.auth.getSession()
-
-        if (!session) {
-          router.replace('/login')
-          return
-        }
-
-        const result =
-          await superAdminAccessCheck()
-
-        if (
-          !result.success ||
-          result.platform_role !== 'super_admin'
-        ) {
-          router.replace('/dashboard')
-          return
-        }
-
-        if (!cancelled) {
-          setAuthorized(true)
-        }
-      } catch (error) {
-        console.error(
-          'Super Admin access verification failed:',
-          error,
-        )
-
-        if (!cancelled) {
+    getAppSession()
+      .then((session) => {
+        if (cancelled) return
+        if (session.is_super_admin) {
+          setState('allowed')
+        } else {
+          setState('denied')
           router.replace('/dashboard')
         }
-      } finally {
-        if (!cancelled) {
-          setLoading(false)
-        }
-      }
-    }
-
-    verifyAccess()
+      })
+      .catch(() => {
+        if (cancelled) return
+        setState('denied')
+        router.replace('/login')
+      })
 
     return () => {
       cancelled = true
     }
   }, [router])
 
-  if (loading) {
+  if (state !== 'allowed') {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#070d19] text-slate-400">
-        Verifying Super Admin access...
+      <div className="flex min-h-screen items-center justify-center bg-[#070d1a] text-sm text-slate-400">
+        Checking access…
       </div>
     )
   }
 
-  if (!authorized) {
-    return null
-  }
-
   return (
-    <div className="flex min-h-screen bg-[#070d19] text-white">
+    <div className="fixed inset-0 z-0 flex overflow-hidden bg-[#070d1a] text-slate-200">
       <SuperAdminSidebar />
-
-      <main className="min-w-0 flex-1">
-        {children}
-      </main>
+      <main className="min-w-0 flex-1 overflow-y-auto bg-[#070d1a]">{children}</main>
     </div>
   )
 }

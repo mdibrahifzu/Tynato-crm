@@ -237,29 +237,30 @@ export async function apiFetch(
    COMMON RESPONSE PARSER
    ========================================================= */
 
-export async function parseApiResponse<T>(
-  res: Response,
-): Promise<T> {
-  if (!res.ok) {
-    let message = `Request failed (${res.status})`
-
-    try {
-      const body = await res.json()
-
-      if (typeof body?.detail === 'string') {
-        message = body.detail
-      } else if (body?.detail && typeof body.detail === 'object') {
-        if (typeof body.detail.message === 'string') {
-          message = body.detail.message
-        }
-      }
-    } catch {
-      // Keep default error message.
-    }
-
-    throw new Error(message)
+export function detailMessage(body: unknown, status: number): string {
+  const detail = (body as { detail?: unknown } | null)?.detail
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((item) =>
+        item && typeof item === 'object' && 'msg' in item
+          ? String((item as { msg: unknown }).msg)
+          : '',
+      )
+      .filter(Boolean)
+    if (parts.length) return parts.join('; ')
   }
+  if (detail && typeof detail === 'object' && 'message' in detail) {
+    return String((detail as { message: unknown }).message)
+  }
+  return `Request failed (${status}).`
+}
 
+export async function parseApiResponse<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    const body = await res.json().catch(() => null)
+    throw new Error(detailMessage(body, res.status))
+  }
   return res.json() as Promise<T>
 }
 
@@ -374,6 +375,15 @@ export interface OrganizationModulesResponse {
   team_status: 'active' | 'suspended'
   modules: OrganizationModuleSetting[]
 }
+export interface OrganizationModuleUpdate {
+  success: boolean
+  team_id: string
+  module_key: string
+  module_name: string
+  global_enabled: boolean
+  access_override: boolean | null
+  effective_enabled: boolean
+}
 
 /* =========================================================
    PLATFORM USERS
@@ -411,17 +421,6 @@ export interface AuditLog {
    SUPER ADMIN ACCESS
    ========================================================= */
 
-export async function superAdminAccessCheck() {
-  const res = await apiFetch('/super-admin/access-check')
-
-  return parseApiResponse<{
-    success: boolean
-    message: string
-    user_id: string
-    email: string
-    platform_role: 'user' | 'super_admin'
-  }>(res)
-}
 
 /* =========================================================
    SUPER ADMIN DASHBOARD
@@ -464,7 +463,7 @@ export async function updateOrganizationStatus(
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status}),
     },
   )
 
@@ -475,6 +474,7 @@ export async function updateOrganizationStatus(
    GLOBAL MODULES
    ========================================================= */
 
+  
 export async function getGlobalModules() {
   const res = await apiFetch('/super-admin/modules')
 
@@ -490,7 +490,7 @@ export async function updateGlobalModule(
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ is_enabled: isEnabled }),
+      body: JSON.stringify({ is_enabled: isEnabled}),
     },
   )
 
@@ -527,25 +527,14 @@ export async function updateOrganizationModule(
   accessOverride: boolean | null,
 ) {
   const res = await apiFetch(
-    `/super-admin/organizations/${encodeURIComponent(
-      teamId,
-    )}/modules/${encodeURIComponent(moduleKey)}`,
+    `/super-admin/organizations/${encodeURIComponent(teamId)}/modules/${encodeURIComponent(moduleKey)}`,
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ access_override: accessOverride }),
+      body: JSON.stringify({ access_override: accessOverride,}),
     },
   )
-
-  return parseApiResponse<{
-    success: boolean
-    team_id: string
-    module_key: string
-    module_name: string
-    global_enabled: boolean
-    access_override: boolean | null
-    effective_enabled: boolean
-  }>(res)
+  return parseApiResponse<OrganizationModuleUpdate>(res) // keep your existing return type name
 }
 
 /* =========================================================

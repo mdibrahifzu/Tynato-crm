@@ -5,6 +5,13 @@ import {
   getAuditLogs,
   type AuditLog,
 } from '@/app/lib/api'
+import {
+  Alert,
+  Badge,
+  PageHeader,
+  Skeleton,
+  formatApiError,
+} from '@/app/super-admin/_components/ui'
 
 export default function AuditLogsPage() {
   const [logs, setLogs] = useState<AuditLog[]>([])
@@ -26,11 +33,7 @@ export default function AuditLogsPage() {
         }
       } catch (err) {
         if (!cancelled) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : 'Failed to load audit logs',
-          )
+          setError(formatApiError(err))
         }
       } finally {
         if (!cancelled) {
@@ -48,50 +51,35 @@ export default function AuditLogsPage() {
 
   return (
     <section className="min-h-screen p-5 sm:p-8">
-      <header className="mb-8">
-        <h1 className="text-2xl font-semibold tracking-tight text-white">
-          Audit Logs
-        </h1>
+      <PageHeader
+        eyebrow="Platform"
+        title="Audit logs"
+        description="Track privileged platform operations and administrative activity."
+      />
 
-        <p className="mt-2 text-sm leading-6 text-slate-400">
-          Track privileged platform operations and administrative
-          activity.
-        </p>
-      </header>
+      {error && <Alert title="Unable to load audit logs">{error}</Alert>}
 
-      {error && (
-        <div className="mb-6 rounded-xl border border-red-500/20 bg-red-500/10 p-4">
-          <p className="text-sm font-medium text-red-300">
-            Failed to load audit logs
-          </p>
-
-          <p className="mt-1 text-sm text-red-400/80">
-            {error}
-          </p>
-        </div>
-      )}
-
-      <div className="overflow-x-auto rounded-xl border border-white/10">
+      <div className="overflow-x-auto rounded-2xl border border-white/10">
         <table className="w-full min-w-[1100px] text-sm">
-          <thead className="border-b border-white/10 bg-white/[0.03]">
-            <tr className="text-left text-slate-400">
-              <th className="px-4 py-3">
+          <thead className="border-b border-white/10 bg-white/[0.03] text-xs uppercase tracking-wide text-slate-500">
+            <tr className="text-left">
+              <th className="px-4 py-3 font-medium">
                 Time
               </th>
 
-              <th className="px-4 py-3">
+              <th className="px-4 py-3 font-medium">
                 Actor
               </th>
 
-              <th className="px-4 py-3">
+              <th className="px-4 py-3 font-medium">
                 Action
               </th>
 
-              <th className="px-4 py-3">
+              <th className="px-4 py-3 font-medium">
                 Target
               </th>
 
-              <th className="px-4 py-3">
+              <th className="px-4 py-3 font-medium">
                 Target ID
               </th>
             </tr>
@@ -100,11 +88,8 @@ export default function AuditLogsPage() {
           <tbody>
             {loading ? (
               <tr>
-                <td
-                  colSpan={5}
-                  className="px-4 py-10 text-center text-slate-500"
-                >
-                  Loading audit logs...
+                <td colSpan={5} className="px-4 py-10">
+                  <Skeleton className="h-8" />
                 </td>
               </tr>
             ) : logs.length === 0 ? (
@@ -113,7 +98,7 @@ export default function AuditLogsPage() {
                   colSpan={5}
                   className="px-4 py-10 text-center text-slate-500"
                 >
-                  No audit logs found.
+                  {error ? 'Audit logs could not be loaded.' : 'No audit logs yet.'}
                 </td>
               </tr>
             ) : (
@@ -134,9 +119,7 @@ export default function AuditLogsPage() {
                   </td>
 
                   <td className="px-4 py-4">
-                    <span className="inline-flex rounded-full bg-purple-500/10 px-2.5 py-1 text-xs font-medium text-purple-300">
-                      {log.action}
-                    </span>
+                    <Badge tone="info">{log.action}</Badge>
                   </td>
 
                   <td className="px-4 py-4 text-slate-300">

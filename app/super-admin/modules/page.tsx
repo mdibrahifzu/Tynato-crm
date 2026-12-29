@@ -1,176 +1,120 @@
 'use client'
 
+import '@/app/super-admin/super-admin-dark.css'
+
 import { useEffect, useState } from 'react'
+import { getGlobalModules, updateGlobalModule, type ModuleSetting } from '@/app/lib/api'
 import {
-  getGlobalModules,
-  updateGlobalModule,
-  type ModuleSetting,
-} from '@/app/lib/api'
+  Alert,
+  Badge,
+  PageHeader,
+  Skeleton,
+  buttonClass,
+  formatApiError,
+} from '@/app/super-admin/_components/ui'
 
 export default function ModulesPage() {
   const [modules, setModules] = useState<ModuleSetting[]>([])
   const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [savingKey, setSavingKey] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
-
-    async function loadModules() {
-      try {
-        setLoading(true)
-        setError('')
-
-        const data = await getGlobalModules()
-
-        if (!cancelled) {
-          setModules(data)
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : 'Failed to load modules',
-          )
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false)
-        }
-      }
-    }
-
-    loadModules()
-
+    getGlobalModules()
+      .then((data) => {
+        if (!cancelled) setModules(data)
+      })
+      .catch((err) => {
+        if (!cancelled) setError(formatApiError(err))
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
     return () => {
       cancelled = true
     }
   }, [])
 
-  async function toggleModule(module: ModuleSetting) {
-    if (saving) return
-
-    setSaving(module.module_key)
+  async function toggle(module: ModuleSetting) {
+    if (savingKey) return
     setError('')
-
+    setNotice('')
+    setSavingKey(module.module_key)
     try {
-      const updated = await updateGlobalModule(
-        module.module_key,
-        !module.is_enabled,
-      )
-
+      const updated = await updateGlobalModule(module.module_key, !module.is_enabled)
       setModules((current) =>
-        current.map((item) =>
-          item.module_key === updated.module_key
-            ? updated
-            : item,
-        ),
+        current.map((item) => (item.module_key === updated.module_key ? updated : item)),
+      )
+      setNotice(
+        `${updated.module_name} is now ${updated.is_enabled ? 'enabled' : 'disabled'} for the platform.`,
       )
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to update module',
-      )
+      setError(formatApiError(err))
     } finally {
-      setSaving(null)
+      setSavingKey(null)
     }
   }
 
+  const activeCount = modules.filter((m) => m.is_enabled).length
+
   return (
-    <section className="min-h-screen p-5 sm:p-8">
-      <header className="mb-8">
-        <h1 className="text-2xl font-semibold tracking-tight text-white">
-          Global Modules
-        </h1>
+    <section className="sa-dark min-h-screen p-5 sm:p-8">
+      <PageHeader
+        eyebrow="Platform"
+        title="Global modules"
+        description="Platform-wide switches. A module is available to a team only if it is on here and not overridden for that team."
+        actions={
+          <Badge tone="neutral">
+            {activeCount} of {modules.length} active
+          </Badge>
+        }
+      />
 
-        <p className="mt-2 text-sm leading-6 text-slate-400">
-          Control which CRM modules are available across the
-          Tynato platform.
-        </p>
-      </header>
-
-      {error && (
-        <div className="mb-6 rounded-xl border border-red-500/20 bg-red-500/10 p-4">
-          <p className="text-sm font-medium text-red-300">
-            Module operation failed
-          </p>
-
-          <p className="mt-1 text-sm text-red-400/80">
-            {error}
-          </p>
-        </div>
-      )}
+      {notice && <Alert tone="success" title={notice} />}
+      {error && <Alert title="Unable to update modules">{error}</Alert>}
 
       {loading ? (
         <div className="space-y-3">
-          {Array.from({ length: 6 }).map((_, index) => (
-            <div
-              key={index}
-              className="h-20 animate-pulse rounded-xl border border-white/10 bg-white/[0.03]"
-            />
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Skeleton key={i} className="h-20" />
           ))}
         </div>
       ) : modules.length === 0 ? (
-        <div className="rounded-xl border border-white/10 bg-white/[0.03] p-8 text-center">
-          <p className="text-sm text-slate-400">
-            No modules are configured.
-          </p>
+        <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center text-sm text-slate-400">
+          No modules are configured.
         </div>
       ) : (
         <div className="space-y-3">
           {modules.map((module) => {
-            const isSaving =
-              saving === module.module_key
-
+            const saving = savingKey === module.module_key
             return (
               <div
                 key={module.module_key}
-                className="flex flex-col gap-4 rounded-xl border border-white/10 bg-white/[0.03] p-5 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-white/[0.03] p-5 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0">
-                  <div className="flex items-center gap-3">
-                    <h2 className="font-medium text-white">
-                      {module.module_name}
-                    </h2>
-
-                    <span
-                      className={[
-                        'rounded-full px-2 py-1 text-[10px] font-medium uppercase tracking-wide',
-                        module.is_enabled
-                          ? 'bg-emerald-500/10 text-emerald-400'
-                          : 'bg-slate-500/10 text-slate-400',
-                      ].join(' ')}
-                    >
-                      {module.is_enabled
-                        ? 'Active'
-                        : 'Disabled'}
-                    </span>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <h2 className="font-medium text-white">{module.module_name}</h2>
+                    <Badge tone={module.is_enabled ? 'success' : 'neutral'}>
+                      {module.is_enabled ? 'Enabled' : 'Disabled'}
+                    </Badge>
                   </div>
-
-                  <p className="mt-1 text-xs text-slate-500">
-                    {module.module_key}
-                  </p>
+                  <p className="mt-1 font-mono text-xs text-slate-500">{module.module_key}</p>
                 </div>
 
                 <button
                   type="button"
-                  disabled={isSaving}
-                  onClick={() => toggleModule(module)}
-                  className={[
-                    'rounded-lg px-4 py-2 text-sm font-medium transition',
-                    'disabled:cursor-not-allowed disabled:opacity-50',
-                    module.is_enabled
-                      ? 'bg-red-500/10 text-red-300 hover:bg-red-500/20'
-                      : 'bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20',
-                  ].join(' ')}
+                  disabled={savingKey !== null}
+                  onClick={() => toggle(module)}
+                  className={module.is_enabled ? buttonClass.danger : buttonClass.success}
                 >
-                  {isSaving
-                    ? 'Saving...'
+                  {saving
+                    ? 'Saving…'
                     : module.is_enabled
-                      ? 'Disable'
-                      : 'Enable'}
+                      ? 'Disable globally'
+                      : 'Enable globally'}
                 </button>
               </div>
             )
