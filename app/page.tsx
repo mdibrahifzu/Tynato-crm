@@ -139,7 +139,7 @@ const homepagePricingPlans = [
     description: 'For small teams getting organised',
     price: '₹500',
     period: '/ month',
-    features: ['Up to 2 users', '4 AI searches per month', 'Lead management', '12 invoices per month'],
+    features: ['Up to 2 users', '10 AI searches per month', 'Lead management', '20 invoices per month'],
     featured: false,
   },
   {
@@ -147,7 +147,7 @@ const homepagePricingPlans = [
     description: 'For growing sales teams',
     price: '₹799',
     period: '/ month',
-    features: ['Up to 4 users', '10–15 AI analyses per month', 'Unlimited invoices', 'Follow-ups and reminders'],
+    features: ['Up to 4 users', '90 AI analyses per month', 'Unlimited invoices', 'Follow-ups and reminders'],
     featured: true,
   },
   {
